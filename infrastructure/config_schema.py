@@ -557,9 +557,6 @@ def _live_deployment_schema() -> ObjectSpec:
                     "glft": _optional_object(
                         {"inventory_lot_notional_usdt": POSITIVE}
                     ),
-                    "avellaneda_stoikov": _optional_object(
-                        {"inventory_lot_notional_usdt": POSITIVE}
-                    ),
                 }
             ),
         }
@@ -640,7 +637,7 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                 "execution": _object(
                     {
                         "mode": _string(choices=("paper", "live")),
-                        "venue": _string(choices=("binance", "lighter")),
+                        "venue": _string(choices=("binance",)),
                     },
                     optional=("venue",),
                 )
@@ -825,75 +822,6 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
             }
         )
     },
-    "strategy.avellaneda_stoikov": {
-        1: _object(
-            {
-                "strategy": _object(
-                    {
-                        "avellaneda_stoikov": _object(
-                            {
-                                "gamma": POSITIVE,
-                                "k": POSITIVE,
-                                "vol_window": POSITIVE_INT,
-                                "cycle_interval": POSITIVE,
-                                "horizon_s": POSITIVE,
-                                "min_sigma_bps": POSITIVE,
-                                "max_tick_gap_sec": POSITIVE,
-                                "min_spread_ratio": NONNEGATIVE,
-                                "portfolio_risk": _portfolio_risk_schema(),
-                                "adaptive": _object(
-                                    {
-                                        "enabled": BOOL,
-                                        "side_intensity": _object(
-                                            {
-                                                "base_A_per_s": POSITIVE,
-                                                "bid_A_multiplier": POSITIVE,
-                                                "ask_A_multiplier": POSITIVE,
-                                                "bid_k_multiplier": POSITIVE,
-                                                "ask_k_multiplier": POSITIVE,
-                                            }
-                                        ),
-                                        "hawkes": _hawkes_schema(),
-                                        "markout": _markout_schema(),
-                                        "flow_toxicity": _object(
-                                            {
-                                                "enabled": BOOL,
-                                                "half_life_s": POSITIVE,
-                                                "ewma_alpha": _number(
-                                                    0.0,
-                                                    1.0,
-                                                    exclusive_minimum=True,
-                                                ),
-                                                "trade_imbalance_cost_bps": NONNEGATIVE,
-                                                "microprice_weight": NONNEGATIVE,
-                                                "max_adverse_cost_bps": NONNEGATIVE,
-                                            }
-                                        ),
-                                        "stale_quote_guard": (
-                                            _stale_quote_guard_schema()
-                                        ),
-                                        "dynamic_covariance": (
-                                            _dynamic_covariance_schema()
-                                        ),
-                                        "robust": _object(
-                                            {
-                                                "k_ratio": _number(1.0),
-                                                "volatility_ratio": _number(1.0),
-                                            }
-                                        ),
-                                        "queue_latency": _queue_latency_schema(),
-                                        "size_optimization": (
-                                            _size_optimization_schema()
-                                        ),
-                                    }
-                                ),
-                            }
-                        )
-                    }
-                )
-            }
-        )
-    },
     "strategy.capital_scaling": {
         1: _object(
             {
@@ -929,30 +857,26 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                 "strategy": _object(
                     {
                         "name": _string(
-                            choices=(
-                                "GLFT_MultiScale",
-                                "AvellanedaStoikov",
-                            )
+                            choices=("GLFT_MultiScale",)
                         ),
                         "primary_model": _string(
-                            choices=("glft", "avellaneda_stoikov")
+                            choices=("glft",)
                         ),
                         "registered_models": ArraySpec(
-                            _string(choices=("glft", "avellaneda_stoikov")),
+                            _string(choices=("glft",)),
                             min_items=1,
-                            max_items=2,
+                            max_items=1,
                             unique=True,
                         ),
                         "execution_policy": _string(choices=("single_primary",)),
                         "use_rpi": BOOL,
-                        "use_rpi_for_avellaneda_stoikov": BOOL,
                         "use_rpi_for_glft": BOOL,
                         "use_rpi_for_passive_exit": BOOL,
                         "rpi_fallback_to_gtx": BOOL,
                         "rpi_live_policy": _object({"require_zero_commission": BOOL}),
                         "execution_modes": MappingSpec(
                             values=_string(choices=("post_only", "market")),
-                            key_pattern=r"^(binance|lighter)$",
+                            key_pattern=r"^binance$",
                         ),
                         "market_execution": _optional_object(
                             {
@@ -1160,9 +1084,6 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                                 "models": _object(
                                     {
                                         "glft": _model_readiness_counts(),
-                                        "avellaneda_stoikov": (
-                                            _model_readiness_counts()
-                                        ),
                                     }
                                 ),
                                 "live_approval": _object(
@@ -1756,7 +1677,6 @@ def validate_composed_config(config: Mapping[str, object]) -> None:
                 )
         expected_name = {
             "glft": "GLFT_MultiScale",
-            "avellaneda_stoikov": "AvellanedaStoikov",
         }.get(primary)
         if expected_name is not None and strategy.get("name") != expected_name:
             violations.append(
@@ -2038,7 +1958,7 @@ def validate_composed_config(config: Mapping[str, object]) -> None:
             "journal_segment_max_bytes"
         )
 
-    for model_name in ("glft", "avellaneda_stoikov"):
+    for model_name in ("glft",):
         model = _mapping(strategy.get(model_name))
         adaptive = _mapping(model.get("adaptive"))
         markout = _mapping(adaptive.get("markout"))

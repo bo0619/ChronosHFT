@@ -454,7 +454,7 @@ class LeverageAndLotMultiplierTests(unittest.TestCase):
             "symbols": ["BTCUSDT"],
             "strategy": {
                 "name": "GLFT_MultiScale",
-                "registered_models": ["GLFT", "as"],
+                "registered_models": ["GLFT"],
             },
             "risk": {
                 "limits": {
@@ -480,7 +480,7 @@ class LeverageAndLotMultiplierTests(unittest.TestCase):
         self.assertEqual(loaded["strategy"]["primary_model"], "glft")
         self.assertEqual(
             loaded["strategy"]["registered_models"],
-            ["glft", "avellaneda_stoikov"],
+            ["glft"],
         )
         self.assertEqual(
             {
@@ -501,7 +501,7 @@ class LeverageAndLotMultiplierTests(unittest.TestCase):
                 {
                     "strategy": {
                         "primary_model": "glft",
-                        "registered_models": ["glft", "as"],
+                        "registered_models": ["glft"],
                         "execution_policy": "concurrent",
                     }
                 }
@@ -511,8 +511,8 @@ class LeverageAndLotMultiplierTests(unittest.TestCase):
         configured = normalize_strategy_registration(
             {
                 "strategy": {
-                    "name": "as",
-                    "registered_models": ["GLFT", "as"],
+                    "name": "glft",
+                    "registered_models": ["GLFT"],
                 },
                 "risk": {
                     "limits": {
@@ -528,10 +528,10 @@ class LeverageAndLotMultiplierTests(unittest.TestCase):
         )
         configured = finalize_strategy_risk_budgets(configured)
 
-        self.assertEqual(configured["strategy"]["name"], "AvellanedaStoikov")
+        self.assertEqual(configured["strategy"]["name"], "GLFT_MultiScale")
         self.assertEqual(
             configured["risk"]["strategy_risk_budgets"]["budgets"][
-                "AvellanedaStoikov"
+                "GLFT_MultiScale"
             ],
             {
                 "auto_scale": True,
@@ -793,10 +793,6 @@ class PaperTradeConfigTests(unittest.TestCase):
         self.assertNotIn(
             "inventory_lot_notional_usdt",
             configured["strategy"]["glft"],
-        )
-        self.assertNotIn(
-            "inventory_lot_notional_usdt",
-            configured["strategy"]["avellaneda_stoikov"],
         )
         self.assertEqual(configured["risk"]["limits"]["max_order_notional"], 550.0)
         self.assertEqual(configured["risk"]["limits"]["max_pos_notional"], 2500.0)

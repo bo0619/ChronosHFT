@@ -26,7 +26,6 @@ MODULE_LINE_BUDGETS = {
     "oms/lifecycle_controller.py": 550,
     "oms/order_submission.py": 1981,
     "strategy/adaptive_pipeline.py": 124,
-    "strategy/avellaneda_stoikov.py": 1565,
     "strategy/glft.py": 3020,
     "strategy/model_readiness.py": 3056,
     "strategy/quote_decision.py": 164,
@@ -38,7 +37,6 @@ MODULE_LINE_BUDGETS = {
 CONSTRUCTOR_PARAMETER_BUDGETS = {
     ("gateway/binance/paper_gateway.py", "BinancePaperGateway"): 3,
     ("oms/order_submission.py", "OMSOrderSubmission"): 1,
-    ("strategy/avellaneda_stoikov.py", "AvellanedaStoikovStrategy"): 8,
     ("strategy/glft.py", "GLFTStrategy"): 8,
     ("ui/web_dashboard.py", "LocalWebDashboard"): 23,
 }
@@ -46,7 +44,6 @@ OWNED_STATE_BUDGETS = {
     ("gateway/binance/paper_gateway.py", "BinancePaperGateway"): 68,
     ("oms/order_submission.py", "OMSOrderSubmission"): 1,
     ("strategy/adaptive_pipeline.py", "AdaptiveQuotePipeline"): 0,
-    ("strategy/avellaneda_stoikov.py", "AvellanedaStoikovStrategy"): 59,
     ("strategy/glft.py", "GLFTStrategy"): 96,
     ("strategy/quote_decision.py", "QuoteDecisionEngine"): 0,
     ("ui/web_dashboard.py", "LocalWebDashboard"): 60,

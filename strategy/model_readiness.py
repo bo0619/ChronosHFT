@@ -44,7 +44,6 @@ from strategy.formula_governance import (
     LIVE_APPROVED_FORMULA_VERSIONS,
 )
 from strategy.quote_math import (
-    AS_FORMULA_VERSION,
     GLFT_FORMULA_VERSION,
     UNITS_VERSION,
 )
@@ -66,7 +65,6 @@ OOS_EVIDENCE_DOMAIN = b"chronoshft.glft_rpi_oos_evidence.v2\0"
 IMPLEMENTED_UNITS_VERSION = UNITS_VERSION
 IMPLEMENTED_FORMULA_VERSIONS = {
     "glft": GLFT_FORMULA_VERSION,
-    "avellaneda_stoikov": AS_FORMULA_VERSION,
 }
 
 DEFAULT_MODEL_READINESS_CONFIG = {
@@ -77,10 +75,6 @@ DEFAULT_MODEL_READINESS_CONFIG = {
         "glft": {
             "min_volatility_samples": 50,
             "min_model_samples": 30,
-        },
-        "avellaneda_stoikov": {
-            "min_volatility_samples": 50,
-            "min_model_samples": 60,
         },
     },
     "live_approval": {
@@ -151,9 +145,6 @@ _MODEL_ALIASES = {
     "glft": "glft",
     "glftmultiscale": "glft",
     "glft_multiscale": "glft",
-    "as": "avellaneda_stoikov",
-    "avellanedastoikov": "avellaneda_stoikov",
-    "avellaneda_stoikov": "avellaneda_stoikov",
 }
 ApprovalSignatureVerifier = Callable[[str, str, bytes, bytes], bool]
 
@@ -819,28 +810,11 @@ def strategy_policy_sha256(
                 "rpi_intensity",
                 model_config.get("rpi_intensity"),
             ),
-            "execution": effective.get(
-                "execution",
-                model_config.get("execution"),
-            ),
-        }
-    else:
-        model_config = effective.get("avellaneda_stoikov", {})
-        if not isinstance(model_config, Mapping):
-            model_config = {}
-        policy = {
-            "model": model_key,
-            "symbols": list(_normalized_symbols(config.get("symbols"))),
-            "units_version": IMPLEMENTED_UNITS_VERSION,
-            "formula_version": formula_version_for_model(model_key),
-            "use_rpi": effective.get("use_rpi"),
-            "rpi_fallback_to_gtx": effective.get("rpi_fallback_to_gtx"),
-            "target_order_notional": effective.get(
-                "target_order_notional"
-            ),
-            "max_pos_usdt": effective.get("max_pos_usdt"),
-            "avellaneda_stoikov": dict(model_config),
-        }
+        "execution": effective.get(
+            "execution",
+            model_config.get("execution"),
+        ),
+    }
 
     try:
         encoded = json.dumps(

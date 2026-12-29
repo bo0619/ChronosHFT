@@ -868,11 +868,6 @@ class LocalWebDashboard:
                 "enabled": bool(strategy.get("use_rpi", False))
                 if isinstance(strategy, Mapping)
                 else False,
-                "avellaneda_stoikov": bool(
-                    strategy.get("use_rpi_for_avellaneda_stoikov", False)
-                )
-                if isinstance(strategy, Mapping)
-                else False,
                 "glft": bool(strategy.get("use_rpi_for_glft", False))
                 if isinstance(strategy, Mapping)
                 else False,

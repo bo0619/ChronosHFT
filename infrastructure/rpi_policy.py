@@ -56,28 +56,18 @@ def effective_rpi_route_enabled(config: Mapping) -> bool:
         # Preserve support for legacy single-strategy configurations.
         return True
     try:
-        primary_model = canonical_model_key(primary_value)
+        canonical_model_key(primary_value)
     except ValueError:
         return False
 
-    if primary_model == "glft":
-        model_config = strategy.get("glft", {})
-        model_config = (
-            model_config if isinstance(model_config, Mapping) else {}
-        )
-        model_route = model_config.get(
-            "use_rpi",
-            strategy.get("use_rpi_for_glft", True),
-        )
-    else:
-        model_config = strategy.get("avellaneda_stoikov", {})
-        model_config = (
-            model_config if isinstance(model_config, Mapping) else {}
-        )
-        model_route = model_config.get(
-            "use_rpi",
-            strategy.get("use_rpi_for_avellaneda_stoikov", True),
-        )
+    model_config = strategy.get("glft", {})
+    model_config = (
+        model_config if isinstance(model_config, Mapping) else {}
+    )
+    model_route = model_config.get(
+        "use_rpi",
+        strategy.get("use_rpi_for_glft", True),
+    )
     return _enabled(model_route)
 
 
@@ -119,7 +109,7 @@ def validate_live_rpi_policy(
             "strategy.execution_modes must be post_only for every venue"
         )
 
-    for section_name in ("glft", "avellaneda_stoikov"):
+    for section_name in ("glft",):
         section = strategy.get(section_name, {})
         if (
             isinstance(section, Mapping)

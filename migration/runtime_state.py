@@ -77,7 +77,6 @@ CONFIG_FRAGMENT_ORDER = (
     "strategy.order_sizing",
     "strategy.model_readiness",
     "strategy.glft",
-    "strategy.avellaneda_stoikov",
     "live",
 )
 _FRAGMENT_METADATA_KEYS = frozenset({"$schema", "fragment", "version"})

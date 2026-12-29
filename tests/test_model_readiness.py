@@ -797,16 +797,10 @@ class ModelReadinessTests(unittest.TestCase):
         apply_model_readiness_defaults(strategy)
 
         glft = readiness_requirements(strategy, "glft")
-        avellaneda_stoikov = readiness_requirements(
-            strategy,
-            "avellaneda_stoikov",
-        )
 
         self.assertTrue(glft.enabled)
         self.assertEqual(glft.min_volatility_samples, 50)
         self.assertEqual(glft.min_model_samples, 30)
-        self.assertEqual(avellaneda_stoikov.min_volatility_samples, 50)
-        self.assertEqual(avellaneda_stoikov.min_model_samples, 60)
 
     def test_symbol_readiness_fails_closed_until_both_counts_pass(self):
         requirements = readiness_requirements(

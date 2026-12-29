@@ -1,6 +1,6 @@
 # Clock discipline and strategy models
 
-The software exchange clock, the GLFT and Avellaneda-Stoikov implementations,
+The software exchange clock, the GLFT implementation,
 the multi-asset Riccati extension, and the adaptive Paper controls.
 
 ## HFT time system
@@ -31,30 +31,23 @@ state.
 
 ## Strategy model registry
 
-The engine registers `glft` and `avellaneda_stoikov`, while constructing exactly
-one order-owning strategy. The current Paper configuration uses GLFT as the
-primary, with A-S available as a manually selected alternative:
+The engine registers `glft` as the sole market-making model and constructs
+one order-owning strategy:
 
 ```json
 "strategy": {
   "primary_model": "glft",
-  "registered_models": ["glft", "avellaneda_stoikov"],
+  "registered_models": ["glft"],
   "execution_policy": "single_primary"
 }
 ```
 
-To make A-S primary, change only `primary_model` to
-`avellaneda_stoikov`, then restart the engine. There is no automatic model
-failover. The loader canonicalizes `strategy.name` to the stable OMS/risk ID
-automatically. A-S and GLFT are never concurrent execution owners
-for the same symbol: simultaneous quoting would duplicate orders, split
-inventory ownership, and corrupt per-strategy risk accounting.
+The loader canonicalizes `strategy.name` to the stable OMS/risk ID
+automatically (`GLFT_MultiScale`).
 
-GLFT is the architectural primary for continuous multi-symbol market making;
-A-S is the finite-horizon, interpretable Paper alternative. This is a
-Paper-validation choice, not live approval. Both implementations use the same
+GLFT is the architecture for continuous multi-symbol market making. It uses
 explicit `bps/sqrt(second)` volatility and fixed-notional inventory units, and
-both have portfolio/adaptive Paper extensions. GLFT uses the full asymptotic
+has portfolio/adaptive Paper extensions. GLFT uses the full asymptotic
 Model A `c1/c2` equation; its live `A/k`
 fit accepts only exchange-ACK-to-terminal RPI exposure, including zero-fill
 quotes. Public `aggTrade` and Paper fills are never eligible live intensity
@@ -85,24 +78,6 @@ solution `H D_eff^-1 H = Sigma`. Bid and ask inventory charges remain exact
 finite differences of `Phi`. Correlated inventory therefore moves quotes in
 other books through `(Hq)_i`.
 
-The A-S alternative uses a different, exact finite-horizon risk potential:
-
-```text
-H = gamma T Sigma
-Phi(q) = 0.5 q' H q
-```
-
-For an order of size `Delta_i`, each inventory charge is the exact finite
-difference of `Phi(q +/- Delta_i e_i) / Delta_i`. With one asset, equal bid/ask
-`k`, zero extra cost, and a one-lot order, this reduces exactly to the original
-finite-horizon A-S reservation price and spread. Bid and ask may use different
-`k` and separately add queue, flow-toxicity, and conservative markout costs.
-The Paper implementation evaluates all six corners of the configured `k` and
-volatility bounds and keeps the widest depth independently on each side.
-Unlike GLFT, the exponential intensity amplitude `A` cancels from the A-S
-optimal-price condition; its bounded Hawkes-adjusted Paper proxy is used only
-by size optimization and is explicitly labelled `CONFIGURED_PAPER_PROXY`.
-
 Configured `SYMBOL|SYMBOL` correlations provide the cold-start covariance.
 After every symbol contributes enough synchronized fixed-time mid samples,
 runtime covariance switches to an EWMA outer-product estimate, shrinks toward
@@ -122,24 +97,20 @@ The adaptive Paper layer also adds bounded online controls:
   (1 s) a one-sided confidence bound becomes a side-specific adverse-selection
   cost only after the minimum sample count; each side/horizon uses a finite rolling
   window so a recent toxic regime is not diluted by the entire process history;
-- Both models' Paper-only stale-quote guard checks every order-book callback and requests
+- Paper-only stale-quote guard checks every order-book callback and requests
   cancellation when either resting quote moves within the configured minimum
   depth of mid, without waiting for the next full strategy cycle;
 - L1 queue volume and side-specific trade service rates estimate queue delay;
   queue and configured network latency become a volatility-scaled quote cost;
-- GLFT evaluates all 12 configured intensity, `k`, and volatility corners;
-  A-S evaluates its six relevant `k` and volatility corners because `A`
-  cancels from its price equation. Both keep the widest bid and ask depth
-  independently;
+- GLFT evaluates all 12 configured intensity, `k`, and volatility corners and
+  keeps the widest bid and ask depth independently;
 - size is selected from `[0, 0.25, 0.5, 1.0]` by fill edge minus fee, markout,
   inventory change, queue delay, and quadratic size cost. Zero suppresses an
   uneconomic side. The optimizer can only reduce volume already approved by
   the existing sizing path and cannot expand an OMS or risk limit.
 
 GLFT parameters live under `strategy.glft.adaptive` in
-`config/strategy/glft.json`; A-S equivalents live under
-`strategy.avellaneda_stoikov.adaptive` in
-`config/strategy/avellaneda_stoikov.json`. The tracked one-symbol profile exercises the same
+`config/strategy/glft.json`. The tracked one-symbol profile exercises the same
 math with a scalar covariance. Its Paper overrides use a 0.5-second quote cycle,
 an 8 bps minimum total spread, a 1.5 bps stale-side cancellation threshold, and
 a 200-observation markout window with 12 samples required before activation.

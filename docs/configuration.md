@@ -7,12 +7,10 @@ responsibility. The manifest and fragment schema contract is described in
 
 ## Manifests and fragments
 
-`config.json` (Binance) and `config.lighter.json` are
-tracked Paper-only manifests, not runtime settings buckets. Each `includes`
-array composes 31 single-purpose fragments into one effective configuration;
-the Lighter manifest swaps in its own `config/lighter/` fragments for execution
-venue, fees, symbols and capital scaling. Include paths are resolved relative to
-the manifest rather than the process working directory.
+`config.json` (Binance) is the tracked Paper-only manifest, not a runtime
+settings bucket. Its `includes` array composes 30 single-purpose fragments
+into one effective configuration. Include paths are resolved relative to the
+manifest rather than the process working directory.
 
 | File | Owns |
 | --- | --- |
@@ -44,7 +42,6 @@ the manifest rather than the process working directory.
 | `config/strategy/order_sizing.json` | Paper quote quantity mode |
 | `config/strategy/model_readiness.json` | Model approval and evidence requirements |
 | `config/strategy/glft.json` | GLFT parameters |
-| `config/strategy/avellaneda_stoikov.json` | Avellaneda-Stoikov parameters |
 
 Configuration leaf paths must have exactly one owner. The loader rejects an
 empty fragment, duplicate include, duplicate leaf path, nested manifest,
@@ -169,7 +166,7 @@ then converts that notional to contract quantity and rounds down to the
 exchange lot step. The one-symbol inventory and account gross-notional caps
 are both 2,500 USDT (25%); the daily-loss cap is 500 USDT (5%). The profile was
 sized up 5x from 1%/5%/1% to make Paper P&L readable; per-fill edge in bps does
-not change with size. Lighter keeps the 100 USDT quote. Remaining
+not change with size. Remaining
 inventory capacity can reduce or suppress a quote, and safety exits may use the
 residual position quantity.
 

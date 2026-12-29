@@ -42,13 +42,9 @@ from alpha.factors import GLFTCalibrator
 from alpha.glft_adaptive import FillMarkoutEstimator, estimate_flow_adverse_costs
 from oms.engine import OMS
 from oms.order_store import OrderStore
-from strategy.avellaneda_stoikov import (
-    AvellanedaStoikovStrategy as ProductionAvellanedaStoikovStrategy,
-)
 from strategy.base import StrategyTemplate
 from strategy.glft import GLFTStrategy as ProductionGLFTStrategy
 from strategy.quote_math import (
-    ADAPTIVE_AS_FORMULA_VERSION,
     ADAPTIVE_GLFT_FORMULA_VERSION,
     PORTFOLIO_GLFT_FORMULA_VERSION,
 )
@@ -154,17 +150,6 @@ def create_test_oms(engine, gateway, config, *, clock=None):
 
 
 class GLFTStrategy(ProductionGLFTStrategy):
-    def __init__(self, *args, clock=None, reference_data=ref_data_manager, **kwargs):
-        clock = StrategyTestClock() if clock is None else clock
-        super().__init__(
-            *args,
-            clock=clock,
-            reference_data=reference_data,
-            **kwargs,
-        )
-
-
-class AvellanedaStoikovStrategy(ProductionAvellanedaStoikovStrategy):
     def __init__(self, *args, clock=None, reference_data=ref_data_manager, **kwargs):
         clock = StrategyTestClock() if clock is None else clock
         super().__init__(
@@ -360,39 +345,6 @@ class StrategyMonotonicTimingTests(unittest.TestCase):
                 ),
                 100.25,
             )
-
-    def test_avellaneda_cycle_uses_monotonic_time(self):
-        engine = DispatchingEngine()
-        oms = PassiveQuoteOMS()
-        clock = StrategyTestClock([0.1, 0.5, 1.2])
-        strategy = AvellanedaStoikovStrategy(
-            engine,
-            oms,
-            clock=clock,
-            strategy_config={
-                "cycle_interval": 1.0,
-                "avellaneda_stoikov": {
-                    "gamma": 0.05,
-                    "k": 1.5,
-                    "vol_window": 5,
-                },
-            },
-        )
-        orderbook = self.make_orderbook()
-
-        with patch.dict(
-            ref_data_manager.contracts,
-            {"LTCUSDT": self.make_contract()},
-            clear=True,
-        ):
-            strategy.on_orderbook(orderbook)
-            self.assertEqual(len(oms.submitted), 2)
-
-            strategy.on_orderbook(orderbook)
-            self.assertEqual(oms.cancelled, [])
-
-            strategy.on_orderbook(orderbook)
-            self.assertCountEqual(oms.cancelled, ["passive-1", "passive-2"])
 
     def test_glft_cooldown_and_fill_defense_use_monotonic_time(self):
         engine = DispatchingEngine()
@@ -1110,11 +1062,6 @@ class StrategyOmsCoordinationTests(unittest.TestCase):
                 PassiveQuoteOMS(),
                 strategy_config=sizing_config,
             ),
-            AvellanedaStoikovStrategy(
-                DispatchingEngine(),
-                PassiveQuoteOMS(),
-                strategy_config=sizing_config,
-            ),
         )
 
         with patch.dict(
@@ -1192,11 +1139,6 @@ class StrategyOmsCoordinationTests(unittest.TestCase):
     def test_market_maker_sizing_uses_exchange_minimum_notional_fallback(self):
         strategies = (
             GLFTStrategy(
-                DispatchingEngine(),
-                PassiveQuoteOMS(),
-                strategy_config={},
-            ),
-            AvellanedaStoikovStrategy(
                 DispatchingEngine(),
                 PassiveQuoteOMS(),
                 strategy_config={},
@@ -1280,11 +1222,6 @@ class StrategyOmsCoordinationTests(unittest.TestCase):
         }
         strategies = (
             GLFTStrategy(
-                DispatchingEngine(),
-                PassiveQuoteOMS(),
-                strategy_config=sizing_config,
-            ),
-            AvellanedaStoikovStrategy(
                 DispatchingEngine(),
                 PassiveQuoteOMS(),
                 strategy_config=sizing_config,
@@ -1385,229 +1322,6 @@ class StrategyOmsCoordinationTests(unittest.TestCase):
             self.assertEqual(len(gateway.sent_requests), 1)
         finally:
             oms.stop()
-
-    def test_avellaneda_stoikov_quotes_rpi_and_waits_for_cancel_ack(self):
-        engine = DispatchingEngine()
-        oms = PassiveQuoteOMS()
-        strategy = AvellanedaStoikovStrategy(
-            engine,
-            oms,
-            strategy_config={
-                "use_rpi": True,
-                "use_rpi_for_avellaneda_stoikov": True,
-                "rpi_fallback_to_gtx": True,
-                "cycle_interval": 0.0,
-                "target_order_notional": 8.0,
-                "max_pos_usdt": 18.0,
-                "avellaneda_stoikov": {
-                    "gamma": 0.05,
-                    "k": 1.5,
-                    "vol_window": 5,
-                    "min_spread_ratio": 0.0002,
-                },
-            },
-        )
-        ob = OrderBook(
-            symbol="LTCUSDT",
-            exchange="BINANCE",
-            datetime=datetime.utcnow(),
-            best_bid_price=99.9,
-            best_bid_volume=1.0,
-            best_ask_price=100.1,
-            best_ask_volume=1.0,
-        )
-
-        with patch.dict(
-            ref_data_manager.contracts,
-            {"LTCUSDT": self.make_contract("LTCUSDT", supports_rpi=True)},
-            clear=True,
-        ):
-            strategy.on_orderbook(ob)
-            self.assertEqual(len(oms.submitted), 2)
-            self.assertTrue(all(order.time_in_force == TIF_RPI for order in oms.submitted))
-            self.assertTrue(all(order.is_post_only for order in oms.submitted))
-            telemetry = [
-                event.data
-                for event in engine.events
-                if event.type == EVENT_STRATEGY_UPDATE
-            ][-1]
-            self.assertEqual(telemetry.symbol, "LTCUSDT")
-            self.assertEqual(telemetry.params["schema"], "market_making.v1")
-            self.assertEqual(telemetry.params["strategy"], strategy.name)
-            self.assertEqual(telemetry.params["time_in_force"], TIF_RPI)
-            self.assertEqual(telemetry.params["bid_order_id"], "passive-1")
-            self.assertEqual(telemetry.params["ask_order_id"], "passive-2")
-            self.assertEqual(telemetry.params["target_order_notional"], 8.0)
-            self.assertEqual(telemetry.params["max_position_notional"], 18.0)
-            self.assertTrue(
-                all(order.price * order.volume <= 8.0 for order in oms.submitted)
-            )
-            self.assertIn("reservation_price", telemetry.params)
-            self.assertIn("inventory_risk_adjustment", telemetry.params)
-            self.assertIn("formula_half_spread_bps", telemetry.params)
-            self.assertIn("sigma_bps", telemetry.params)
-            self.assertIn("final_spread_bps", telemetry.params)
-            json.dumps(telemetry.params)
-
-            strategy.on_orderbook(ob)
-            self.assertEqual(len(oms.submitted), 2)
-            self.assertCountEqual(oms.cancelled, ["passive-1", "passive-2"])
-
-            strategy.on_orderbook(ob)
-            self.assertEqual(len(oms.submitted), 2)
-            self.assertEqual(len(oms.cancelled), 2)
-
-    def test_adaptive_avellaneda_stoikov_exposes_bounded_paper_inputs(self):
-        engine = DispatchingEngine()
-        oms = PassiveQuoteOMS()
-        oms.config["backtest"]["maker_fee"] = 0.0
-        strategy = AvellanedaStoikovStrategy(
-            engine,
-            oms,
-            strategy_config={
-                "cycle_interval": 0.0,
-                "target_order_notional": 8.0,
-                "max_pos_usdt": 18.0,
-                "avellaneda_stoikov": {
-                    "gamma": 0.05,
-                    "k": 0.5,
-                    "vol_window": 5,
-                    "horizon_s": 2.0,
-                    "adaptive": {
-                        "enabled": True,
-                        "flow_toxicity": {
-                            "enabled": True,
-                            "trade_imbalance_cost_bps": 1.0,
-                            "microprice_weight": 1.0,
-                            "max_adverse_cost_bps": 2.0,
-                        },
-                        "dynamic_covariance": {"min_samples": 2},
-                        "size_optimization": {
-                            "candidate_multipliers": [0.0, 1.0],
-                            "size_penalty_bps": 0.0,
-                        },
-                    },
-                },
-            },
-        )
-        ob = OrderBook(
-            symbol="LTCUSDT",
-            exchange="BINANCE",
-            datetime=datetime.utcnow(),
-            best_bid_price=99.9,
-            best_bid_volume=0.1,
-            best_ask_price=100.1,
-            best_ask_volume=0.1,
-        )
-
-        with patch.dict(
-            ref_data_manager.contracts,
-            {"LTCUSDT": self.make_contract("LTCUSDT", supports_rpi=False)},
-            clear=True,
-        ):
-            strategy.on_orderbook(ob)
-
-        telemetry = [
-            event.data
-            for event in engine.events
-            if event.type == EVENT_STRATEGY_UPDATE
-        ][-1]
-        self.assertEqual(
-            telemetry.params["formula_version"],
-            ADAPTIVE_AS_FORMULA_VERSION,
-        )
-        self.assertTrue(telemetry.params["adaptive"]["enabled"])
-        self.assertEqual(
-            telemetry.params["adaptive"]["intensity_source"],
-            "CONFIGURED_PAPER_PROXY",
-        )
-        self.assertEqual(
-            telemetry.params["portfolio_risk"]["scenario_count"],
-            6,
-        )
-        self.assertTrue(telemetry.params["size_optimization"]["enabled"])
-        self.assertEqual(telemetry.params["order_size_lots"], 1.0)
-        self.assertGreater(telemetry.params["A_per_s"], 0.0)
-        self.assertEqual(
-            telemetry.params["intensity_source"],
-            "CONFIGURED_PAPER_PROXY",
-        )
-        self.assertEqual(
-            telemetry.params["market_data_timing"]["best_bid_qty"],
-            0.1,
-        )
-        self.assertIn("quote_center_price", telemetry.params)
-        self.assertTrue(all(order.tag == "as_quote" for order in oms.submitted))
-        json.dumps(telemetry.params)
-
-    def test_adaptive_avellaneda_stoikov_is_rejected_in_live_mode(self):
-        oms = PassiveQuoteOMS()
-        oms.config = {
-            "execution": {"mode": "live"},
-        }
-        with self.assertRaisesRegex(ValueError, "Live A-S requires adaptive"):
-            AvellanedaStoikovStrategy(
-                DispatchingEngine(),
-                oms,
-                strategy_config={
-                    "avellaneda_stoikov": {"adaptive": {"enabled": True}}
-                },
-            )
-
-    def test_avellaneda_stoikov_stale_guard_cancels_only_attacked_side(self):
-        oms = PassiveQuoteOMS()
-        strategy = AvellanedaStoikovStrategy(
-            DispatchingEngine(),
-            oms,
-            strategy_config={
-                "avellaneda_stoikov": {
-                    "adaptive": {
-                        "stale_quote_guard": {
-                            "enabled": True,
-                            "min_depth_bps": 1.5,
-                        }
-                    }
-                }
-            },
-        )
-        with patch.dict(
-            ref_data_manager.contracts,
-            {
-                "LTCUSDT": self.make_contract(
-                    "LTCUSDT",
-                    supports_rpi=False,
-                )
-            },
-            clear=True,
-        ):
-            bid_oid = strategy.send_intent(
-                OrderIntent(
-                    strategy.name,
-                    "LTCUSDT",
-                    Side.BUY,
-                    99.0,
-                    0.1,
-                )
-            )
-            strategy.send_intent(
-                OrderIntent(
-                    strategy.name,
-                    "LTCUSDT",
-                    Side.SELL,
-                    101.0,
-                    0.1,
-                )
-            )
-
-        result = strategy._guard_stale_quotes(
-            symbol="LTCUSDT",
-            mid_price=99.01,
-        )
-
-        self.assertTrue(result["bid_at_risk"])
-        self.assertTrue(result["bid_cancel_requested"])
-        self.assertFalse(result["ask_at_risk"])
-        self.assertEqual(oms.cancelled, [bid_oid])
 
     def test_glft_quotes_rpi_and_does_not_overlap_cancel_replace(self):
         engine = DispatchingEngine()
@@ -2276,7 +1990,6 @@ class LocalWebDashboardTests(unittest.TestCase):
                 "primary_model": "glft",
                 "registered_models": [
                     "glft",
-                    "avellaneda_stoikov",
                 ],
                 "execution_policy": "single_primary",
                 "use_rpi": True,
@@ -2353,7 +2066,7 @@ class LocalWebDashboardTests(unittest.TestCase):
                 symbol="BTCUSDT",
                 fair_value=100.15,
                 alpha_bps=1.5,
-                params={"strategy": "A-S", "gamma": 0.1, "State": "QUOTE"},
+                params={"strategy": "GLFT", "gamma": 0.1, "State": "QUOTE"},
             )
         )
         dashboard.update_order(
@@ -2420,7 +2133,7 @@ class LocalWebDashboardTests(unittest.TestCase):
         self.assertEqual(snapshot["meta"]["primary_strategy_model"], "glft")
         self.assertEqual(
             snapshot["meta"]["registered_strategy_models"],
-            ["glft", "avellaneda_stoikov"],
+            ["glft"],
         )
         self.assertEqual(
             snapshot["meta"]["strategy_execution_policy"],
@@ -2773,13 +2486,12 @@ class LiveAcceptanceDashboardTests(unittest.TestCase):
 
 class StrategyRegistryTests(unittest.TestCase):
     @staticmethod
-    def make_root_config(primary_model):
+    def make_root_config(primary_model="glft"):
         return {
             "execution": {"mode": "paper"},
             "strategy": {
                 "registered_models": [
                     "glft",
-                    "avellaneda_stoikov",
                 ],
                 "primary_model": primary_model,
                 "target_order_notional": 13.75,
@@ -2793,22 +2505,13 @@ class StrategyRegistryTests(unittest.TestCase):
                     "gamma": 0.42,
                     "execution": {"min_spread_bps": 7.5},
                 },
-                "avellaneda_stoikov": {
-                    "gamma": 0.23,
-                    "k": 2.75,
-                    "vol_window": 17,
-                },
             },
         }
 
     def test_aliases_resolve_to_canonical_models_and_stable_strategy_ids(self):
         aliases = {
+            "GLFT": ("glft", "GLFT_MultiScale"),
             "GLFT_MultiScale": ("glft", "GLFT_MultiScale"),
-            "as": ("avellaneda_stoikov", "AvellanedaStoikov"),
-            "AvellanedaStoikov": (
-                "avellaneda_stoikov",
-                "AvellanedaStoikov",
-            ),
         }
 
         for alias, (model_key, strategy_id) in aliases.items():
@@ -2816,43 +2519,23 @@ class StrategyRegistryTests(unittest.TestCase):
                 self.assertEqual(canonical_model_key(alias), model_key)
                 self.assertEqual(strategy_id_for_model(alias), strategy_id)
 
-    def test_registry_constructs_each_primary_but_only_one_execution_instance(self):
-        cases = (
-            (
-                "glft",
-                ProductionGLFTStrategy,
-                "glft",
-                "GLFT_MultiScale",
-            ),
-            (
-                "avellaneda_stoikov",
-                ProductionAvellanedaStoikovStrategy,
-                "avellaneda_stoikov",
-                "AvellanedaStoikov",
-            ),
+    def test_registry_constructs_primary_execution_instance(self):
+        clock = StrategyTestClock()
+        strategy = create_primary_strategy(
+            DispatchingEngine(),
+            PassiveQuoteOMS(),
+            self.make_root_config("glft"),
+            clock=clock,
+            reference_data=ref_data_manager,
         )
 
-        for primary, expected_type, model_key, strategy_id in cases:
-            with self.subTest(primary=primary):
-                clock = StrategyTestClock()
-                strategy = create_primary_strategy(
-                    DispatchingEngine(),
-                    PassiveQuoteOMS(),
-                    self.make_root_config(primary),
-                    clock=clock,
-                    reference_data=ref_data_manager,
-                )
-
-                self.assertIsInstance(strategy, expected_type)
-                self.assertIs(strategy.clock, clock)
-                self.assertIs(strategy.reference_data, ref_data_manager)
-                self.assertEqual(strategy.name, strategy_id)
-                self.assertEqual(strategy.strategy_id, strategy_id)
-                self.assertEqual(strategy.model_key, model_key)
-                self.assertEqual(
-                    strategy.registered_models,
-                    ("glft", "avellaneda_stoikov"),
-                )
+        self.assertIsInstance(strategy, ProductionGLFTStrategy)
+        self.assertIs(strategy.clock, clock)
+        self.assertIs(strategy.reference_data, ref_data_manager)
+        self.assertEqual(strategy.name, "GLFT_MultiScale")
+        self.assertEqual(strategy.strategy_id, "GLFT_MultiScale")
+        self.assertEqual(strategy.model_key, "glft")
+        self.assertEqual(strategy.registered_models, ("glft",))
 
     def test_production_strategy_ports_are_required(self):
         engine = DispatchingEngine()
@@ -2860,10 +2543,7 @@ class StrategyRegistryTests(unittest.TestCase):
         config = self.make_root_config("glft")
         clock = StrategyTestClock()
 
-        for strategy_type in (
-            ProductionGLFTStrategy,
-            ProductionAvellanedaStoikovStrategy,
-        ):
+        for strategy_type in (ProductionGLFTStrategy,):
             with self.subTest(strategy=strategy_type.__name__, port="clock"):
                 with self.assertRaisesRegex(TypeError, "clock"):
                     strategy_type(
@@ -2912,17 +2592,6 @@ class StrategyRegistryTests(unittest.TestCase):
         self.assertEqual(glft.gamma_base, 0.42)
         self.assertEqual(glft.min_spread_bps, 7.5)
 
-        avellaneda_stoikov = create_primary_strategy(
-            DispatchingEngine(),
-            PassiveQuoteOMS(),
-            self.make_root_config("avellaneda_stoikov"),
-        )
-        self.assertEqual(avellaneda_stoikov.target_order_notional, 13.75)
-        self.assertEqual(avellaneda_stoikov.interval, 3.0)
-        self.assertEqual(avellaneda_stoikov.gamma, 0.23)
-        self.assertEqual(avellaneda_stoikov.k, 2.75)
-        self.assertEqual(avellaneda_stoikov.vol_window, 17)
-
     def test_registry_fails_fast_for_unknown_or_unregistered_primary(self):
         unknown = self.make_root_config("GLFT")
         unknown["strategy"]["registered_models"] = ["GLFT", "not-a-model"]
@@ -2933,13 +2602,22 @@ class StrategyRegistryTests(unittest.TestCase):
                 unknown,
             )
 
-        unregistered = self.make_root_config("as")
-        unregistered["strategy"]["registered_models"] = ["glft"]
-        with self.assertRaisesRegex(ValueError, "not present"):
+        empty_registered = self.make_root_config("glft")
+        empty_registered["strategy"]["registered_models"] = []
+        with self.assertRaisesRegex(ValueError, "non-empty list"):
             create_primary_strategy(
                 DispatchingEngine(),
                 PassiveQuoteOMS(),
-                unregistered,
+                empty_registered,
+            )
+
+        unknown_primary = self.make_root_config("other_model")
+        unknown_primary["strategy"]["registered_models"] = ["glft"]
+        with self.assertRaisesRegex(ValueError, "Unknown strategy model"):
+            create_primary_strategy(
+                DispatchingEngine(),
+                PassiveQuoteOMS(),
+                unknown_primary,
             )
 
         concurrent = self.make_root_config("glft")

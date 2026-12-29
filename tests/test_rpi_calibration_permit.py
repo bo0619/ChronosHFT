@@ -326,7 +326,7 @@ def test_exact_key_contract_rejects_missing_extra_and_alias_keys(
         ("stage", "canary", "stage"),
         ("venue", "OTHER", "venue"),
         ("symbol", "BTCUSDT", "symbol"),
-        ("model", "avellaneda_stoikov", "model"),
+        ("model", "other_model", "model"),
         ("calibration_config_sha256", "0" * 64, "binding mismatch"),
         (
             "target_deployment_config_sha256",

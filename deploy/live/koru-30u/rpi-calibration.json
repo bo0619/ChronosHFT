@@ -144,11 +144,6 @@
       "version": 1
     },
     {
-      "path": "fragments/strategy/avellaneda_stoikov.json",
-      "fragment": "strategy.avellaneda_stoikov",
-      "version": 1
-    },
-    {
       "path": "live.rpi-calibration.json",
       "fragment": "live",
       "version": 1

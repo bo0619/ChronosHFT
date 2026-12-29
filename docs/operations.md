@@ -110,10 +110,9 @@ the storage bound.
 
 Current profiling does not justify a Rust rewrite. A reproducible local
 reference run measured a 2,000-level order-book delta at about 137
-microseconds, six-scenario A-S at 0.57 milliseconds, and twelve-scenario GLFT
-at 1.61 milliseconds. At 10 book events per second and a 0.5-second quote
-cycle, those paths consume about 0.14%, 0.11%, and 0.32% of one core. All five
-repeat ratios were below 1.14. These are
+microseconds and twelve-scenario GLFT at 1.61 milliseconds. At 10 book events
+per second and a 0.5-second quote cycle, those paths consume about 0.14% and
+0.32% of one core. All five repeat ratios were below 1.14. These are
 development-host references, not AWS evidence. Rust remains appropriate if
 deployment profiles later identify a stable pure-compute hotspot, but moving
 OMS, persistence, or lifecycle code across an FFI boundary now would add more
@@ -125,9 +124,8 @@ Re-run the offline benchmark on the actual EC2 instance after deployment:
   --iterations 1000 --repeats 5 --book-event-rate-hz 10 --quote-cycle-sec 0.5
 ```
 
-The JSON report estimates single-core utilization for the order-book delta,
-six-scenario A-S, and twelve-scenario GLFT paths. The default Rust candidate
-requires at least 10% of one core at the configured production frequency and
+The JSON report estimates single-core utilization for the order-book delta and
+twelve-scenario GLFT paths. The default Rust candidate requires at least 10% of one core at the configured production frequency and
 a maximum-to-minimum repeat ratio no greater than 1.5. The benchmark never
 opens a network connection, creates an OMS, or places an order.
 
@@ -177,7 +175,7 @@ engine.
 
 The monitoring page starts with the engine at
 `http://127.0.0.1:8765/`. It covers account, PnL, positions, market data,
-orders, fills, A-S/GLFT strategy telemetry, risk limits, kill/freeze
+orders, fills, GLFT strategy telemetry, risk limits, kill/freeze
 states, runtime queues, RPI eligibility/routing/fees, alerts, and logs.
 The service binds to loopback only. Its only state-changing actions are the
 operator buttons Rearm, Flatten all and Restart, posted to the local admin

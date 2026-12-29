@@ -19,7 +19,6 @@ def test_runtime_hot_path_benchmark_is_bounded_offline_and_machine_readable():
     assert report["decision"]["rust_recommended"] is False
     assert set(report["results"]) == {
         "orderbook_delta",
-        "robust_as_cycle",
         "robust_glft_cycle",
     }
     for result in report["results"].values():

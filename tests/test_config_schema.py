@@ -54,8 +54,8 @@ def test_tracked_manifest_versions_every_fragment():
     assert manifest["schema"] == CONFIG_MANIFEST_SCHEMA
     assert manifest["config_version"] == CONFIG_DOCUMENT_VERSION
     assert manifest["unknown_keys"] == CONFIG_UNKNOWN_KEY_POLICY
-    assert len(manifest["includes"]) == 31
-    assert len({entry["fragment"] for entry in manifest["includes"]}) == 31
+    assert len(manifest["includes"]) == 30
+    assert len({entry["fragment"] for entry in manifest["includes"]}) == 30
 
     for entry in manifest["includes"]:
         fragment = json.loads(
@@ -387,12 +387,12 @@ def test_legacy_v1_manifest_is_rejected_at_runtime(tmp_path):
         ),
         (
             lambda config: config["strategy"].__setitem__(
-                "registered_models", ["avellaneda_stoikov"]
+                "registered_models", []
             ),
             "primary_model",
         ),
         (
-            lambda config: config["strategy"].__setitem__("name", "AvellanedaStoikov"),
+            lambda config: config["strategy"].__setitem__("name", "OtherStrategy"),
             "strategy.name",
         ),
         (

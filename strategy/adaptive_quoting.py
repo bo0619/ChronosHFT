@@ -1,4 +1,4 @@
-"""Shared helpers for the adaptive market-making models (GLFT and A-S)."""
+"""Shared helpers for adaptive GLFT market making."""
 
 from __future__ import annotations
 

@@ -26,9 +26,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from data.orderbook import LocalOrderBook  # noqa: E402
 from strategy.quote_math import (  # noqa: E402
-    ASQuoteScenario,
     GLFTQuoteScenario,
-    robust_adaptive_portfolio_as_quote_offsets,
     robust_adaptive_portfolio_glft_quote_offsets,
 )
 
@@ -138,23 +136,6 @@ def _build_orderbook_operation(levels: int) -> Callable[[int], None]:
     return apply_delta
 
 
-def _as_scenarios() -> tuple[ASQuoteScenario, ...]:
-    scenarios = []
-    for k_name, k_multiplier in (("LOW_K", 0.8), ("BASE_K", 1.0), ("HIGH_K", 1.25)):
-        for vol_name, vol_multiplier in (("BASE_VOL", 1.0), ("HIGH_VOL", 1.2)):
-            scenarios.append(
-                ASQuoteScenario(
-                    name=f"{k_name}_{vol_name}",
-                    bid_k_per_bps=[0.5 * k_multiplier],
-                    ask_k_per_bps=[0.55 * k_multiplier],
-                    covariance_bps2_per_s=[[vol_multiplier**2]],
-                    bid_adverse_cost_bps=[0.4],
-                    ask_adverse_cost_bps=[0.5],
-                )
-            )
-    return tuple(scenarios)
-
-
 def _glft_scenarios() -> tuple[GLFTQuoteScenario, ...]:
     scenarios = []
     for intensity_name, intensity_multiplier in (("LOW_A", 0.8), ("HIGH_A", 1.2)):
@@ -204,18 +185,6 @@ def run_benchmarks(
             "orderbook_delta",
             _build_orderbook_operation(book_levels),
             book_event_rate_hz,
-        ),
-        (
-            "robust_as_cycle",
-            lambda _index: robust_adaptive_portfolio_as_quote_offsets(
-                mid_prices=[100.0],
-                inventory_lots=[1.25],
-                gamma_per_bps=0.05,
-                order_size_lots=[1.0],
-                horizon_s=1.0,
-                scenarios=_as_scenarios_cached,
-            ),
-            quote_rate_hz,
         ),
         (
             "robust_glft_cycle",
@@ -286,7 +255,6 @@ def run_benchmarks(
     }
 
 
-_as_scenarios_cached = _as_scenarios()
 _glft_scenarios_cached = _glft_scenarios()
 
 

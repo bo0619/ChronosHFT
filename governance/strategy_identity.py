@@ -11,7 +11,6 @@ from typing import Any
 from governance.canonical import canonical_json_bytes
 from governance.release_manifest import build_release_manifest
 from strategy.quote_math import (
-    AS_FORMULA_VERSION,
     GLFT_FORMULA_VERSION,
     UNITS_VERSION,
 )
@@ -19,8 +18,6 @@ from strategy.quote_math import (
 _ALIASES = {
     "glft": "glft",
     "glftmultiscale": "glft",
-    "as": "avellaneda_stoikov",
-    "avellanedastoikov": "avellaneda_stoikov",
 }
 _CONTROL_KEYS = {"name", "primary_model", "registered_models"}
 _RETIRED_CONFIG_KEYS = frozenset({"shared", "models"})
@@ -34,7 +31,6 @@ _TRUST_KEYS = frozenset(
 )
 _FORMULA_VERSIONS = {
     "glft": GLFT_FORMULA_VERSION,
-    "avellaneda_stoikov": AS_FORMULA_VERSION,
 }
 
 
@@ -50,7 +46,7 @@ def canonical_model_key(value: Any) -> str:
     model = _ALIASES.get(_normalized_name(value))
     if model is None:
         raise ValueError(
-            f"Unsupported model {value!r}; expected glft or avellaneda_stoikov"
+            f"Unsupported model {value!r}; expected glft"
         )
     return model
 
@@ -115,8 +111,6 @@ def _effective_strategy_config(
             effective[key] = deepcopy(strategy[key])
     if model == "glft":
         effective["glft"] = deepcopy(model_config)
-    else:
-        effective["avellaneda_stoikov"] = deepcopy(model_config)
     return effective
 
 
@@ -138,69 +132,53 @@ def _normalized_symbols(value: Any) -> tuple[str, ...]:
 def strategy_policy_sha256(config: Mapping[str, Any], model: Any) -> str:
     model_key = canonical_model_key(model)
     effective = effective_strategy_config(config, model_key)
-    if model_key == "glft":
-        model_config = effective.get("glft", {})
-        if not isinstance(model_config, Mapping):
-            model_config = {}
-        root_use_rpi = effective.get("use_rpi", False)
-        model_use_rpi = model_config.get(
-            "use_rpi",
-            effective.get("use_rpi_for_glft", True),
-        )
-        root_fallback = effective.get("rpi_fallback_to_gtx", True)
-        model_fallback = model_config.get("rpi_fallback_to_gtx", root_fallback)
-        policy = {
-            "model": model_key,
-            "symbols": list(_normalized_symbols(config.get("symbols"))),
-            "units_version": UNITS_VERSION,
-            "formula_version": formula_version_for_model(model_key),
-            "use_rpi": root_use_rpi,
-            "use_rpi_for_glft": effective.get("use_rpi_for_glft", True),
-            "glft_use_rpi": model_config.get("use_rpi"),
-            "effective_use_rpi": bool(root_use_rpi) and bool(model_use_rpi),
-            "rpi_fallback_to_gtx": root_fallback,
-            "glft_rpi_fallback_to_gtx": model_config.get("rpi_fallback_to_gtx"),
-            "effective_rpi_fallback_to_gtx": bool(model_fallback),
-            "target_order_notional": effective.get("target_order_notional"),
-            "max_pos_usdt": effective.get("max_pos_usdt"),
-            "gamma": effective.get("gamma", model_config.get("gamma")),
-            "cycle_interval": effective.get(
-                "cycle_interval", model_config.get("cycle_interval")
-            ),
-            "target_inventory_notional_usdt": effective.get(
-                "target_inventory_notional_usdt",
-                model_config.get("target_inventory_notional_usdt"),
-            ),
-            "inventory_lot_notional_usdt": effective.get(
-                "inventory_lot_notional_usdt",
-                model_config.get("inventory_lot_notional_usdt"),
-            ),
-            "alpha": effective.get("alpha", model_config.get("alpha")),
-            "calibrator": effective.get(
-                "calibrator", model_config.get("calibrator")
-            ),
-            "rpi_intensity": effective.get(
-                "rpi_intensity", model_config.get("rpi_intensity")
-            ),
-            "execution": effective.get(
-                "execution", model_config.get("execution")
-            ),
-        }
-    else:
-        model_config = effective.get("avellaneda_stoikov", {})
-        policy = {
-            "model": model_key,
-            "symbols": list(_normalized_symbols(config.get("symbols"))),
-            "units_version": UNITS_VERSION,
-            "formula_version": formula_version_for_model(model_key),
-            "use_rpi": effective.get("use_rpi"),
-            "rpi_fallback_to_gtx": effective.get("rpi_fallback_to_gtx"),
-            "target_order_notional": effective.get("target_order_notional"),
-            "max_pos_usdt": effective.get("max_pos_usdt"),
-            "avellaneda_stoikov": dict(model_config)
-            if isinstance(model_config, Mapping)
-            else {},
-        }
+    model_config = effective.get("glft", {})
+    if not isinstance(model_config, Mapping):
+        model_config = {}
+    root_use_rpi = effective.get("use_rpi", False)
+    model_use_rpi = model_config.get(
+        "use_rpi",
+        effective.get("use_rpi_for_glft", True),
+    )
+    root_fallback = effective.get("rpi_fallback_to_gtx", True)
+    model_fallback = model_config.get("rpi_fallback_to_gtx", root_fallback)
+    policy = {
+        "model": model_key,
+        "symbols": list(_normalized_symbols(config.get("symbols"))),
+        "units_version": UNITS_VERSION,
+        "formula_version": formula_version_for_model(model_key),
+        "use_rpi": root_use_rpi,
+        "use_rpi_for_glft": effective.get("use_rpi_for_glft", True),
+        "glft_use_rpi": model_config.get("use_rpi"),
+        "effective_use_rpi": bool(root_use_rpi) and bool(model_use_rpi),
+        "rpi_fallback_to_gtx": root_fallback,
+        "glft_rpi_fallback_to_gtx": model_config.get("rpi_fallback_to_gtx"),
+        "effective_rpi_fallback_to_gtx": bool(model_fallback),
+        "target_order_notional": effective.get("target_order_notional"),
+        "max_pos_usdt": effective.get("max_pos_usdt"),
+        "gamma": effective.get("gamma", model_config.get("gamma")),
+        "cycle_interval": effective.get(
+            "cycle_interval", model_config.get("cycle_interval")
+        ),
+        "target_inventory_notional_usdt": effective.get(
+            "target_inventory_notional_usdt",
+            model_config.get("target_inventory_notional_usdt"),
+        ),
+        "inventory_lot_notional_usdt": effective.get(
+            "inventory_lot_notional_usdt",
+            model_config.get("inventory_lot_notional_usdt"),
+        ),
+        "alpha": effective.get("alpha", model_config.get("alpha")),
+        "calibrator": effective.get(
+            "calibrator", model_config.get("calibrator")
+        ),
+        "rpi_intensity": effective.get(
+            "rpi_intensity", model_config.get("rpi_intensity")
+        ),
+        "execution": effective.get(
+            "execution", model_config.get("execution")
+        ),
+    }
     return hashlib.sha256(
         canonical_json_bytes(policy, label="effective strategy policy")
     ).hexdigest()

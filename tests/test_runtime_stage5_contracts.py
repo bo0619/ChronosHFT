@@ -13,7 +13,6 @@ from infrastructure.runtime_resources import RuntimeResources
 from infrastructure.runtime_telemetry import TelemetryPublisher
 from infrastructure.time_service import TimeService
 from main import build_runtime_application
-from strategy.avellaneda_stoikov import AvellanedaStoikovStrategy
 from strategy.contracts import OMSStrategyExecutionAdapter
 from strategy.glft import GLFTStrategy
 
@@ -51,7 +50,7 @@ def test_strategy_snapshot_is_deeply_immutable_and_detached_from_oms():
 
 @pytest.mark.parametrize(
     "strategy_type",
-    (GLFTStrategy, AvellanedaStoikovStrategy),
+    (GLFTStrategy,),
 )
 def test_market_maker_constructor_requires_resolved_strategy_config(
     strategy_type,

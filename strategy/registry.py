@@ -28,11 +28,6 @@ _REGISTRATIONS = (
         strategy_id="GLFT_MultiScale",
         aliases=("GLFT", "GLFT_MultiScale"),
     ),
-    StrategyRegistration(
-        model_key="avellaneda_stoikov",
-        strategy_id="AvellanedaStoikov",
-        aliases=("as", "AvellanedaStoikov"),
-    ),
 )
 
 STRATEGY_REGISTRY = {
@@ -153,8 +148,6 @@ def _merged_model_config(
             merged[key] = deepcopy(strategy_config[key])
     if model_key == "glft":
         merged["glft"] = deepcopy(model_config)
-    elif model_key == "avellaneda_stoikov":
-        merged["avellaneda_stoikov"] = deepcopy(model_config)
     return merged
 
 
@@ -258,17 +251,6 @@ def create_primary_strategy(
         from strategy.glft import GLFTStrategy
 
         strategy = GLFTStrategy(
-            engine,
-            execution,
-            strategy_config=merged_config,
-            resolved_config=resolved_config,
-            clock=clock,
-            reference_data=reference_data,
-        )
-    elif primary_model == "avellaneda_stoikov":
-        from strategy.avellaneda_stoikov import AvellanedaStoikovStrategy
-
-        strategy = AvellanedaStoikovStrategy(
             engine,
             execution,
             strategy_config=merged_config,

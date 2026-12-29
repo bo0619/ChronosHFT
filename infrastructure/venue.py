@@ -5,9 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 VENUE_BINANCE = "binance"
-VENUE_LIGHTER = "lighter"
-SUPPORTED_VENUES = (VENUE_BINANCE, VENUE_LIGHTER)
-# Venues whose Live gateway exists; the rest are Paper-only for now.
+SUPPORTED_VENUES = (VENUE_BINANCE,)
+# Venues whose Live gateway exists.
 LIVE_VENUES = (VENUE_BINANCE,)
 
 
@@ -29,6 +28,5 @@ __all__ = [
     "LIVE_VENUES",
     "SUPPORTED_VENUES",
     "VENUE_BINANCE",
-    "VENUE_LIGHTER",
     "configured_venue",
 ]

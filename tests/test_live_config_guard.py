@@ -1559,7 +1559,7 @@ class LiveConfigGuardTests(unittest.TestCase):
         cases = (
             (
                 ("strategy", "primary_model"),
-                "avellaneda_stoikov",
+                "unknown_model",
                 "effective strategy configuration is invalid",
             ),
             (
@@ -1716,7 +1716,7 @@ class LiveConfigGuardTests(unittest.TestCase):
 
         config = safe_live_config()
         config["risk"]["strategy_risk_budgets"]["budgets"][
-            "AvellanedaStoikov"
+            "OtherStrategy"
         ] = {
             "max_gross_notional": 8.0,
             "max_symbol_notional": 8.0,

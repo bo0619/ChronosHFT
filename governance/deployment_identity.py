@@ -16,9 +16,6 @@ DEPLOYMENT_CONFIG_PROJECTION_SCHEMA = (
 _MODEL_ALIASES = {
     "glft": "glft",
     "glftmultiscale": "glft",
-    "as": "avellaneda_stoikov",
-    "avellanedastoikov": "avellaneda_stoikov",
-    "avellanedastoikovstrategy": "avellaneda_stoikov",
 }
 
 

@@ -25,7 +25,6 @@ from strategy.execution_mode import (
 from strategy.fast_requote import FastRequotePolicy
 from strategy.quote_math import QuoteOffsets
 from tests.test_strategy_oms_coordination import (
-    AvellanedaStoikovStrategy,
     DispatchingEngine,
     GLFTStrategy,
     PassiveQuoteOMS,
@@ -302,17 +301,6 @@ class GLFTMarketExecutionTests(unittest.TestCase):
                 )
             )
         self.assertEqual(recorded, ["passive-9"])
-
-    def test_avellaneda_rejects_market_mode(self):
-        with self.assertRaises(ValueError):
-            AvellanedaStoikovStrategy(
-                DispatchingEngine(),
-                PassiveQuoteOMS(),
-                strategy_config={
-                    "execution_modes": {"binance": "market"},
-                    "avellaneda_stoikov": {"gamma": 0.05, "k": 1.5},
-                },
-            )
 
 
 class ExecutionModeConfigTests(unittest.TestCase):
