@@ -15,10 +15,6 @@ moves a whole tick whenever the touch flickers between two levels; a 1 bps
 trigger then cancelled a quote on every flicker and sent it to the back of
 the queue. A trigger above one tick lets the quote rest through a one-level
 flicker while a two-level move still pulls it.
-
-On venues that hold taker orders in a speed bump but not cancels (GRVT:
-25ms for non-post-only orders), this is the window to pull a stale quote
-before the taker's order reaches matching.
 """
 
 from __future__ import annotations

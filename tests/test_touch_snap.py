@@ -47,7 +47,7 @@ def test_floor_of_two_ticks_snaps_only_the_closer_side():
     ("tick", "price", "floor_bps", "expected_ticks"),
     [
         (0.01, 14.375, 8.0, 1),   # KORUUSDT: ~6.96 bps tick
-        (0.01, 120.0, 8.0, 9),    # SOXLUSDT on GRVT: ~0.83 bps tick
+        (0.01, 120.0, 8.0, 9),    # SOXLUSDT: ~0.83 bps tick
         (0.01, 5.0, 8.0, 1),      # tick (20 bps) wider than the floor
         (0.01, 14.375, 14.0, 2),
     ],

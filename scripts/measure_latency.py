@@ -14,10 +14,6 @@ Probes run concurrently for ``--minutes`` and need no API key:
   event time ``E`` minus ``T``, the part the venue holds before sending.
   aggTrade is often held ~150 ms, so trades can reach us well after the
   book changes they caused;
-* ``grvt_rest_rtt``: round trip of ``POST /full/v1/ticker`` on GRVT market
-  data (served through Cloudflare);
-* ``grvt_book_oneway`` / ``grvt_trade_oneway``: local receipt minus
-  ``event_time`` of ``v1.book.d`` and ``v1.trade``;
 * ``tcp_<host>``: TCP handshake time, the bare network round trip.
 
 One-way numbers compare our clock with the venue's. The host should be on
@@ -55,10 +51,7 @@ import websocket
 BINANCE_WS_API = "wss://ws-fapi.binance.com/ws-fapi/v1"
 BINANCE_WS = "wss://fstream.binance.com"
 BINANCE_REST = "https://fapi.binance.com"
-GRVT_WS = "wss://market-data.grvt.io/ws/full"
-GRVT_REST = "https://market-data.grvt.io/full/v1"
-TCP_HOSTS = ("fapi.binance.com", "ws-fapi.binance.com", "fstream.binance.com",
-             "market-data.grvt.io", "trades.grvt.io")
+TCP_HOSTS = ("fapi.binance.com", "ws-fapi.binance.com", "fstream.binance.com")
 PERCENTILES = (50, 90, 99, 99.9)
 
 
@@ -117,17 +110,6 @@ def binance_rest(collector: Collector, interval: float) -> None:
     every(collector, interval, get_time)
 
 
-def grvt_rest(collector: Collector, interval: float, instrument: str) -> None:
-    session = requests.Session()
-
-    def ticker():
-        sent = time.perf_counter()
-        session.post(f"{GRVT_REST}/ticker", json={"instrument": instrument}, timeout=5).raise_for_status()
-        collector.add("grvt_rest_rtt", (time.perf_counter() - sent) * 1000)
-
-    every(collector, interval, ticker)
-
-
 def tcp(collector: Collector, interval: float) -> None:
     addresses = {host: socket.gethostbyname(host) for host in TCP_HOSTS}
 
@@ -177,31 +159,6 @@ def binance_streams(collector: Collector, symbols: list[str]) -> list[threading.
     return [threading.Thread(target=stream, args=(collector, url, None, on_message), daemon=True) for url in urls]
 
 
-def grvt_stream(collector: Collector, instruments: list[str]) -> threading.Thread:
-    def on_open(ws):
-        for request_id, (name, limit) in enumerate((("v1.book.d", 50), ("v1.trade", 50)), 1):
-            ws.send(json.dumps({"jsonrpc": "2.0", "method": "subscribe", "id": request_id,
-                                "params": {"stream": name, "selectors": [f"{i}@{limit}" for i in instruments]}}))
-
-    def on_message(_ws, raw):
-        received = time.time()
-        message = json.loads(raw)
-        feed = message.get("feed")
-        if not isinstance(feed, dict) or not int(message.get("sequence_number", 0) or 0):
-            return  # acks, and snapshots that replay old state
-        kind = "book" if message.get("stream") == "v1.book.d" else "trade"
-        collector.add(f"grvt_{kind}_oneway", received * 1000 - int(feed["event_time"]) / 1e6)
-
-    return threading.Thread(target=stream, args=(collector, GRVT_WS, on_open, on_message), daemon=True)
-
-
-def grvt_instruments(symbols: list[str]) -> list[str]:
-    payload = requests.post(f"{GRVT_REST}/all_instruments",
-                            json={"kind": ["PERPETUAL"], "is_active": True, "limit": 1000}, timeout=15).json()
-    known = {f"{i['base']}{i['quote']}".upper(): i["instrument"] for i in payload["result"]}
-    return [known[s] for s in symbols if s in known]
-
-
 def clock_offset() -> str:
     try:
         out = subprocess.run(["chronyc", "tracking"], capture_output=True, text=True, timeout=5).stdout
@@ -236,17 +193,12 @@ def main(argv: list[str] | None = None) -> int:
     clock_before = clock_offset()
 
     collector = Collector()
-    instruments = grvt_instruments(symbols)
     threads = [
         threading.Thread(target=binance_ws_api, args=(collector, args.rtt_interval), daemon=True),
         threading.Thread(target=binance_rest, args=(collector, max(0.5, args.rtt_interval)), daemon=True),
         threading.Thread(target=tcp, args=(collector, 2.0), daemon=True),
         *binance_streams(collector, symbols),
     ]
-    if instruments:
-        threads.append(threading.Thread(target=grvt_rest, args=(collector, max(0.5, args.rtt_interval),
-                                                                 instruments[0]), daemon=True))
-        threads.append(grvt_stream(collector, instruments))
     for thread in threads:
         thread.start()
     deadline = time.time() + args.minutes * 60

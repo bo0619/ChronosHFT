@@ -133,8 +133,8 @@ BOOL = BooleanSpec()
 NONNEGATIVE = _number(0.0)
 POSITIVE = _number(0.0, exclusive_minimum=True)
 PROBABILITY = _number(0.0, 1.0)
-# Maker fees may be negative: venues such as GRVT pay a maker rebate. The floor
-# matches commission_truth.MAX_ABSOLUTE_COMMISSION_RATE.
+# Maker fees may be negative to represent maker rebates. The floor matches
+# commission_truth.MAX_ABSOLUTE_COMMISSION_RATE.
 MAKER_FEE_RATE = _number(-0.01, 1.0)
 POSITIVE_INT = _integer(1)
 NONNEGATIVE_INT = _integer(0)
@@ -640,7 +640,7 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                 "execution": _object(
                     {
                         "mode": _string(choices=("paper", "live")),
-                        "venue": _string(choices=("binance", "lighter", "grvt")),
+                        "venue": _string(choices=("binance", "lighter")),
                     },
                     optional=("venue",),
                 )
@@ -952,7 +952,7 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                         "rpi_live_policy": _object({"require_zero_commission": BOOL}),
                         "execution_modes": MappingSpec(
                             values=_string(choices=("post_only", "market")),
-                            key_pattern=r"^(binance|lighter|grvt)$",
+                            key_pattern=r"^(binance|lighter)$",
                         ),
                         "market_execution": _optional_object(
                             {

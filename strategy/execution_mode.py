@@ -16,7 +16,6 @@ from event.type import Side
 from infrastructure.venue import (
     SUPPORTED_VENUES,
     VENUE_BINANCE,
-    VENUE_GRVT,
     VENUE_LIGHTER,
 )
 
@@ -147,7 +146,6 @@ __all__ = [
     "MarketOrderDecision",
     "SUPPORTED_VENUES",
     "VENUE_BINANCE",
-    "VENUE_GRVT",
     "VENUE_LIGHTER",
     "decide_market_order",
     "resolve_execution_mode",

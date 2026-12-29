@@ -240,7 +240,7 @@ def test_fragment_rejects_numeric_values_outside_declared_range():
 
 def test_paper_trade_maker_fee_accepts_rebate_within_floor():
     tracked = json.loads(
-        (REPOSITORY_ROOT / "config/grvt/paper_trade.json").read_text(
+        (REPOSITORY_ROOT / "config/paper_trade.json").read_text(
             encoding="utf-8"
         )
     )
@@ -263,12 +263,6 @@ def test_paper_trade_maker_fee_accepts_rebate_within_floor():
             expected_version=1,
             source="paper_trade.json",
         )
-
-
-def test_grvt_manifest_loads_with_maker_rebate():
-    config = load_root_config(REPOSITORY_ROOT / "config.grvt.json")
-
-    assert config["paper_trade"]["maker_fee"] == -0.0001
 
 
 @pytest.mark.parametrize(

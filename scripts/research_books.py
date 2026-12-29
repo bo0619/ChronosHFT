@@ -1,16 +1,14 @@
 """Read research recordings and rebuild full order books from raw messages.
 
-``record_public_book.py --all-streams`` and ``record_grvt_book.py
---all-streams`` keep every message in ``raw_<YYYYMMDD>_<HH>.jsonl.gz``. This
-module turns those archives into books:
+``record_public_book.py --all-streams`` keeps every message in
+``raw_<YYYYMMDD>_<HH>.jsonl.gz``. This module turns those archives into books:
 
 * Binance full depth, from REST ``/fapi/v1/depth`` snapshots and
   ``@depth@100ms`` diffs;
 * the Binance RPI book, from REST ``/fapi/v1/rpiDepth`` snapshots and
   ``@rpiDepth@500ms`` diffs. It holds normal and RPI orders together;
   ``RPI-only = RPI book - full book`` at a price. Binance hides crossed RPI
-  levels, so they are missing from both;
-* GRVT full depth, from the ``v1.book.d`` snapshot and deltas.
+  levels, so they are missing from both.
 
 Binance diff books follow the venue's rule: drop diffs with ``u`` below the
 snapshot's ``lastUpdateId``, the first applied diff must span it
@@ -18,9 +16,7 @@ snapshot's ``lastUpdateId``, the first applied diff must span it
 (``pu`` equals the previous ``u``). A broken chain leaves the book unsynced
 until the next snapshot, which the recorder fetches every minute; diffs from
 the last few seconds are kept so a snapshot that lands after the diff
-spanning it still syncs. GRVT books follow ``sequence_number`` /
-``prev_sequence_number`` the same way, from the snapshot at the subscribe
-acknowledgement's ``latest_sequence_number``.
+spanning it still syncs.
 
 Checks printed per symbol: chain gaps and resyncs, and, for Binance, the
 rebuilt full book's top five against every ``@depth5@100ms`` message with
@@ -46,7 +42,6 @@ The CLI writes, per symbol, into ``<dir>/rebuilt/``:
 Example::
 
     python scripts/research_books.py --venue binance --dir storage/research/binance --levels 20
-    python scripts/research_books.py --venue grvt --dir storage/research/grvt --levels 20
 """
 
 from __future__ import annotations
@@ -141,7 +136,7 @@ class BookStats:
 
 @dataclass
 class DiffBook:
-    """A Binance diff-depth book (full or RPI) or a GRVT delta book."""
+    """A Binance diff-depth book (full or RPI)."""
 
     bids: SortedSide = field(default_factory=lambda: SortedSide(descending=True))
     asks: SortedSide = field(default_factory=lambda: SortedSide(descending=False))
@@ -224,42 +219,6 @@ class BinanceBook(DiffBook):
     def _unsync(self) -> None:
         self.synced = False
         self.stats.gaps += 1
-
-
-class GrvtBook(DiffBook):
-    """GRVT ``v1.book.d`` book: snapshot (sequence 0) plus delta chain."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.snapshot_sequence: int | None = None
-
-    def on_ack(self, sequence: int) -> None:
-        self.snapshot_sequence = sequence
-
-    def on_message(self, message: dict) -> bool:
-        feed = message["feed"]
-        sequence = int(message.get("sequence_number", 0) or 0)
-        levels = {
-            side: [(level["price"], level["size"]) for level in feed.get(side) or []]
-            for side in ("bids", "asks")
-        }
-        if sequence == 0:
-            self.load(levels["bids"], levels["asks"], self.snapshot_sequence)
-            self.snapshot_sequence = None
-            self.stats.syncs += 1
-            return True
-        if not self.synced:
-            self.stats.skipped_unsynced += 1
-            return False
-        previous = int(message.get("prev_sequence_number", 0) or 0)
-        if self.last_u is not None and previous != self.last_u:
-            self.synced = False
-            self.stats.gaps += 1
-            return False
-        self.apply_levels(levels["bids"], levels["asks"])
-        self.last_u = sequence
-        self.stats.applied += 1
-        return True
 
 
 class TableWriter:
@@ -397,48 +356,6 @@ def rebuild_binance(directory: str | Path, levels: int, writer: TableWriter | No
     return {"full": full, "rpi": rpi, "checks": checks}
 
 
-def rebuild_grvt(directory: str | Path, levels: int, writer: TableWriter | None,
-                 start: float | None = None, end: float | None = None) -> dict:
-    books: dict[str, GrvtBook] = defaultdict(GrvtBook)
-
-    def symbol_of(instrument: str) -> str:
-        parts = instrument.split("_")
-        return f"{parts[0]}{parts[1]}".upper() if len(parts) >= 2 else instrument.upper()
-
-    for record in iter_raw(directory, start, end):
-        received = float(record["r"])
-        message = record.get("m") or {}
-        result = message.get("result")
-        if isinstance(result, dict) and result.get("stream") == "v1.book.d":
-            for selector, sequence in zip(result.get("subs") or [], result.get("latest_sequence_number") or []):
-                books[symbol_of(selector.partition("@")[0])].on_ack(int(sequence))
-            continue
-        feed = message.get("feed")
-        if not isinstance(feed, dict):
-            continue
-        symbol = symbol_of(str(feed.get("instrument", "")))
-        stream = message.get("stream")
-        exchange = int(feed.get("event_time") or 0) / 1e9
-        if stream == "v1.book.d":
-            book = books[symbol]
-            if book.on_message(message) and writer is not None:
-                writer.add(symbol, f"book{levels}", "book",
-                           book_row(received, exchange, book.last_u or 0, book.top(levels), levels))
-        elif stream == "v1.ticker.s" and writer is not None:
-            funding = feed.get("funding_rate")
-            if funding in (None, "", {}):
-                funding = feed.get("funding_rate_8h_curr")
-            writer.add(symbol, "mark", "mark", {
-                "received_ts": received,
-                "exchange_ts": exchange,
-                "mark_price": float(feed.get("mark_price") or 0.0),
-                "index_price": float(feed.get("index_price") or 0.0),
-                "funding_rate": float(funding or 0.0) / 100.0,  # GRVT sends percentage points
-                "next_funding_ts": int(feed.get("next_funding_time") or 0) / 1e9,
-            })
-    return {"full": books}
-
-
 def report(venue: str, result: dict, writer: TableWriter | None) -> None:
     for symbol in sorted(result["full"]):
         stats = result["full"][symbol].stats
@@ -463,7 +380,7 @@ def report(venue: str, result: dict, writer: TableWriter | None) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--venue", required=True, choices=("binance", "grvt"))
+    parser.add_argument("--venue", required=True, choices=("binance",))
     parser.add_argument("--dir", required=True, help="Recording directory holding raw_*.jsonl.gz")
     parser.add_argument("--out", default="", help="Output directory (default: <dir>/rebuilt)")
     parser.add_argument("--levels", type=int, default=20)
@@ -477,8 +394,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no raw_*.jsonl.gz in {args.dir}", file=sys.stderr)
         return 1
     writer = None if args.check_only else TableWriter(Path(args.out or Path(args.dir) / "rebuilt"))
-    rebuild = rebuild_binance if args.venue == "binance" else rebuild_grvt
-    result = rebuild(args.dir, args.levels, writer, start, end)
+    result = rebuild_binance(args.dir, args.levels, writer, start, end)
     if writer is not None:
         writer.close()
     report(args.venue, result, writer)

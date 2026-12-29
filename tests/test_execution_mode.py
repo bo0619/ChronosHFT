@@ -447,7 +447,7 @@ class FastRequoteTests(unittest.TestCase):
         self.assertAlmostEqual(
             policy.trigger_threshold_bps(0.01, 14.375), 1.5 * 0.01 / 14.375 * 1e4
         )
-        # SOXLUSDT on GRVT: 0.01 at 120 is ~0.83 bps, so trigger_bps wins.
+        # SOXLUSDT: 0.01 at 120 is ~0.83 bps, so trigger_bps wins.
         self.assertAlmostEqual(policy.trigger_threshold_bps(0.01, 120.0), 1.25)
         self.assertEqual(policy.trigger_threshold_bps(0.0, 120.0), 1.0)
 

@@ -5,11 +5,9 @@ import pandas as pd
 
 from scripts.research_books import (
     BinanceBook,
-    GrvtBook,
     SortedSide,
     TableWriter,
     rebuild_binance,
-    rebuild_grvt,
 )
 
 
@@ -80,27 +78,6 @@ def test_binance_book_counts_a_snapshot_older_than_the_stream_as_stale():
     assert book.stats.stale_snapshots == 1 and book.stats.gaps == 0
 
 
-def grvt_book_message(sequence, previous, bids=(), asks=()):
-    return {
-        "stream": "v1.book.d", "sequence_number": str(sequence), "prev_sequence_number": str(previous),
-        "feed": {
-            "instrument": "KORU_USDT_Perp", "event_time": "1000000000",
-            "bids": [{"price": str(p), "size": str(q)} for p, q in bids],
-            "asks": [{"price": str(p), "size": str(q)} for p, q in asks],
-        },
-    }
-
-
-def test_grvt_book_chains_deltas_from_the_ack_sequence():
-    book = GrvtBook()
-    book.on_ack(500)
-    assert book.on_message(grvt_book_message(0, 0, bids=[(10.0, 1.0)], asks=[(10.1, 1.0)]))
-    assert book.on_message(grvt_book_message(501, 500, bids=[(10.0, 0.0), (9.9, 2.0)]))
-    assert book.top(1) == ([(9.9, 2.0)], [(10.1, 1.0)])
-    assert not book.on_message(grvt_book_message(510, 505))
-    assert book.stats.gaps == 1 and not book.synced
-
-
 def write_raw(path, records):
     with gzip.open(path, "wt") as handle:
         for record in records:
@@ -137,24 +114,3 @@ def test_rebuild_binance_checks_depth5_and_rpi_and_writes_tables(tmp_path):
     assert list(book[["bid1_p", "bid1_v", "ask1_p"]].iloc[0]) == [10.0, 4.0, 10.1]
     mark = pd.read_hdf(out / "KORUUSDT_mark_19700101.h5", "mark")
     assert mark.loc[0, "funding_rate"] == 0.0001
-
-
-def test_rebuild_grvt_reads_ack_snapshot_deltas_and_ticker(tmp_path):
-    records = [
-        {"r": 1.0, "m": {"jsonrpc": "2.0", "method": "subscribe", "result": {
-            "stream": "v1.book.d", "subs": ["KORU_USDT_Perp@50"], "latest_sequence_number": ["500"]}}},
-        {"r": 1.1, "m": grvt_book_message(0, 0, bids=[(10.0, 1.0)], asks=[(10.1, 1.0)])},
-        {"r": 1.2, "m": grvt_book_message(501, 500, bids=[(10.0, 3.0)])},
-        {"r": 1.3, "m": {"stream": "v1.ticker.s", "feed": {
-            "instrument": "KORU_USDT_Perp", "event_time": "1300000000", "mark_price": "10.05",
-            "index_price": "10.04", "funding_rate": "0.01", "next_funding_time": "0"}}},
-    ]
-    write_raw(tmp_path / "raw_19700101_00.jsonl.gz", records)
-    writer = TableWriter(tmp_path / "rebuilt")
-    result = rebuild_grvt(tmp_path, 2, writer)
-    writer.close()
-    assert result["full"]["KORUUSDT"].stats.gaps == 0
-    book = pd.read_hdf(tmp_path / "rebuilt" / "KORUUSDT_book2_19700101.h5", "book")
-    assert list(book["bid1_v"]) == [1.0, 3.0]
-    mark = pd.read_hdf(tmp_path / "rebuilt" / "KORUUSDT_mark_19700101.h5", "mark")
-    assert abs(mark.loc[0, "funding_rate"] - 0.0001) < 1e-12  # percentage points to a fraction

@@ -354,7 +354,7 @@ class BinancePaperGateway(BaseGateway):
                 0.005,
             ),
         )
-        # A negative maker fee is a maker rebate (GRVT pays makers).
+        # A negative maker fee is a maker rebate.
         self.maker_fee = self._finite_maker_fee(
             self.paper_config.get("maker_fee", backtest_config.get("maker_fee", 0.0002)),
             0.0002,
