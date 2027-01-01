@@ -66,6 +66,14 @@ def _utc_now() -> str:
     )
 
 
+def _sync_file_data(fd: int) -> None:
+    fdatasync = getattr(os, "fdatasync", None)
+    if callable(fdatasync):
+        fdatasync(fd)
+    else:
+        os.fsync(fd)
+
+
 class OMSJournal:
     """Append-only v3 journal with framed segments and bounded tail recovery."""
 
@@ -164,6 +172,8 @@ class OMSJournal:
         self._disk_free_bytes = None
         self._last_space_check_monotonic = 0.0
         self._last_space_check_at = 0.0
+        self._active_segment_handle = None
+        self._active_segment_handle_path: Path | None = None
         self._space_check_failure_count = 0
         self._space_rejection_count = 0
         self._write_failure_count = 0
@@ -171,6 +181,40 @@ class OMSJournal:
 
         if self.enabled:
             self._open_v3_storage()
+
+    def close(self) -> None:
+        with self.lock:
+            self._close_active_segment_handle_locked()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    def _close_active_segment_handle_locked(self) -> None:
+        handle = self._active_segment_handle
+        self._active_segment_handle = None
+        self._active_segment_handle_path = None
+        if handle is not None:
+            try:
+                handle.close()
+            except OSError:
+                pass
+
+    def _get_active_segment_handle_locked(self, path: Path):
+        handle = self._active_segment_handle
+        if (
+            handle is not None
+            and not handle.closed
+            and self._active_segment_handle_path == path
+        ):
+            return handle
+        self._close_active_segment_handle_locked()
+        handle = open(path, "ab")
+        self._active_segment_handle = handle
+        self._active_segment_handle_path = path
+        return handle
 
     @staticmethod
     def _positive_integer(value, field: str) -> int:
@@ -719,6 +763,7 @@ class OMSJournal:
             self._active_segment_size = int(active["size"])
 
     def _create_segment(self, index: int, start_seq: int, previous_hash: str) -> Path:
+        self._close_active_segment_handle_locked()
         path = self._segment_path(index)
         header = {
             "frame_kind": "segment_header",
@@ -848,12 +893,13 @@ class OMSJournal:
             path = self._ensure_append_segment(len(encoded_batch), len(records))
             self._ensure_disk_space(len(encoded_batch))
             try:
-                with open(path, "ab") as handle:
-                    handle.write(encoded_batch)
-                    handle.flush()
-                    if self.fsync_enabled:
-                        os.fsync(handle.fileno())
+                handle = self._get_active_segment_handle_locked(path)
+                handle.write(encoded_batch)
+                handle.flush()
+                if self.fsync_enabled:
+                    _sync_file_data(handle.fileno())
             except OSError as exc:
+                self._close_active_segment_handle_locked()
                 self._write_failure_count += 1
                 self._last_space_error = (
                     f"write_failed:{type(exc).__name__}:{exc}"

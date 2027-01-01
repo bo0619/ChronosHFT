@@ -186,6 +186,99 @@ class StrategyRuntimeTests(unittest.TestCase):
         finally:
             runtime.stop()
 
+    def test_market_trades_are_preserved_in_fifo_order(self):
+        strategy = DummyStrategy()
+        runtime = StrategyRuntime(strategy, start_thread=False)
+
+        runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=1))
+        runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=2))
+        runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=3))
+
+        try:
+            runtime.start()
+            self._wait_for(lambda: strategy.market_trades == [1, 2, 3])
+            metrics = runtime.get_metrics_snapshot()
+            self.assertEqual(metrics["coalesced_market_events"], 0)
+            self.assertEqual(metrics["dropped_market_trades"], 0)
+            self.assertEqual(metrics["max_market_trade_depth"], 3)
+        finally:
+            runtime.stop()
+
+    def test_interleaved_trades_and_orderbooks_keep_causal_order_and_coalesce_books(self):
+        events = []
+
+        class RecordingStrategy(DummyStrategy):
+            def on_orderbook(self, orderbook):
+                events.append(("book", orderbook.sequence))
+
+            def on_market_trade(self, trade):
+                events.append(("trade", trade.trade_id))
+
+        runtime = StrategyRuntime(RecordingStrategy(), start_thread=False)
+        with patch(
+            "strategy.runtime.time.perf_counter",
+            side_effect=[1.0, 2.0, 3.0, 4.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0],
+        ):
+            runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=1))
+            runtime.on_orderbook(SimpleNamespace(symbol="BTCUSDT", sequence=10))
+            runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=2))
+            runtime.on_orderbook(SimpleNamespace(symbol="BTCUSDT", sequence=11))
+
+        try:
+            runtime.start()
+            self._wait_for(lambda: len(events) == 3)
+            # trade 1 (t=1), trade 2 (t=3), coalesced book 11 (t=4)
+            self.assertEqual(events, [("trade", 1), ("trade", 2), ("book", 11)])
+            self.assertEqual(
+                runtime.get_metrics_snapshot()["coalesced_market_events"],
+                1,
+            )
+        finally:
+            runtime.stop()
+
+    def test_market_trade_queue_overflow_drops_oldest_without_fail_closed(self):
+        strategy = DummyStrategy()
+        failures = []
+        runtime = StrategyRuntime(
+            strategy,
+            {"market_trade_queue_capacity": 2},
+            start_thread=False,
+            failure_callback=failures.append,
+        )
+
+        runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=1))
+        runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=2))
+        runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=3))
+
+        metrics = runtime.get_metrics_snapshot()
+        self.assertEqual(metrics["market_trade_depth"], 2)
+        self.assertEqual(metrics["market_trade_queue_capacity"], 2)
+        self.assertEqual(metrics["dropped_market_trades"], 1)
+        self.assertFalse(metrics["control_queue_overflow_latched"])
+        self.assertEqual(failures, [])
+
+        try:
+            runtime.start()
+            self._wait_for(lambda: strategy.market_trades == [2, 3])
+        finally:
+            runtime.stop()
+
+    def test_start_rebases_trade_queue_timestamps(self):
+        strategy = DummyStrategy()
+        runtime = StrategyRuntime(strategy, start_thread=False)
+        runtime.on_market_trade(SimpleNamespace(symbol="BTCUSDT", trade_id=9))
+        worker = MagicMock()
+        worker.is_alive.return_value = False
+
+        with patch("strategy.runtime.time.perf_counter", return_value=75.0), patch(
+            "strategy.runtime.Thread",
+            return_value=worker,
+        ):
+            runtime.start()
+
+        self.assertEqual(runtime._trade_queue[0][0], 75.0)
+        self.assertEqual(runtime.get_metrics_snapshot()["max_wait_ms"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

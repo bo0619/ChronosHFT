@@ -14,7 +14,6 @@ before that barrier, which removes the REST-ACK/user-stream race entirely.
 from __future__ import annotations
 
 import copy
-import json
 import math
 import queue
 import threading
@@ -46,6 +45,7 @@ from event.type import (
     OrderRequest,
 )
 from gateway.base_gateway import BaseGateway
+from infrastructure.fast_json import loads as fast_json_loads
 from infrastructure.logger import logger
 from infrastructure.time_service import time_service
 
@@ -779,7 +779,7 @@ class BinancePaperGateway(BaseGateway):
             clock_offset_ms,
         ) = time_service.capture_timestamp()
         try:
-            message = json.loads(raw_message)
+            message = fast_json_loads(raw_message)
             if not isinstance(message, dict) or "stream" not in message:
                 return
             self._handle_market_message(

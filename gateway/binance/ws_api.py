@@ -1,5 +1,6 @@
 # file: gateway/binance/ws_api.py
 
+import socket
 import threading
 import time
 
@@ -13,6 +14,8 @@ from .constants import (
     WS_PUBLIC_URL_MAIN,
     WS_URL_TEST,
 )
+
+_WS_SOCKOPT = ((socket.IPPROTO_TCP, socket.TCP_NODELAY, 1),)
 
 
 class BinanceWsApi:
@@ -154,7 +157,11 @@ class BinanceWsApi:
                 if start_aborted:
                     ws_app.close()
                     return
-                ws_app.run_forever(ping_interval=20, ping_timeout=10)
+                ws_app.run_forever(
+                    ping_interval=20,
+                    ping_timeout=10,
+                    sockopt=_WS_SOCKOPT,
+                )
             except Exception as e:
                 self._handle_transport_fault(name, e, fault_reported)
             finally:

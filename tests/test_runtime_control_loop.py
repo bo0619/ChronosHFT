@@ -309,3 +309,71 @@ def test_run_forever_tunes_the_interpreter_before_looping(monkeypatch):
         ("switch", interpreter_tuning.GIL_SWITCH_INTERVAL_SEC),
         ("freeze",),
     ]
+
+
+def test_telemetry_snapshot_is_throttled_to_publish_interval(monkeypatch):
+    control_loop, _, calls = _build_loop(monkeypatch)
+    clock = {"now": 0.0}
+    handler_calls = []
+    control_loop._monotonic = lambda: clock["now"]
+    control_loop.telemetry_interval_sec = 1.0
+    orig_get_handler = control_loop.engine.get_handler_metrics_snapshot
+
+    def counting_handler(*, limit):
+        handler_calls.append(clock["now"])
+        return orig_get_handler(limit=limit)
+
+    control_loop.engine.get_handler_metrics_snapshot = counting_handler
+
+    for step in range(10):
+        clock["now"] = step * 0.1
+        control_loop.run_once()
+
+    assert handler_calls == [0.0]
+    assert len([c for c in calls if c[0] == "dashboard.metrics"]) == 1
+
+    clock["now"] = 1.0
+    control_loop.run_once()
+    assert handler_calls == [0.0, 1.0]
+    assert len([c for c in calls if c[0] == "dashboard.metrics"]) == 2
+
+
+def test_readiness_change_publishes_telemetry_immediately(monkeypatch):
+    control_loop, _, calls = _build_loop(monkeypatch, with_readiness=True, clock_ready=True)
+    clock = {"now": 0.0}
+    clock_state = {"ready": True}
+    control_loop._monotonic = lambda: clock["now"]
+    control_loop.telemetry_interval_sec = 1.0
+    control_loop.read_clock_health = lambda _clock: {"ready": clock_state["ready"]}
+
+    control_loop.run_once()
+    assert len([c for c in calls if c[0] == "dashboard.metrics"]) == 1
+
+    clock["now"] = 0.2
+    control_loop.run_once()
+    assert len([c for c in calls if c[0] == "dashboard.metrics"]) == 1
+
+    clock["now"] = 0.3
+    clock_state["ready"] = False
+    metrics = control_loop.run_once()
+    published = [c for c in calls if c[0] == "dashboard.metrics"]
+    assert len(published) == 2
+    assert metrics["runtime_readiness"]["ready"] is False
+    assert published[-1][1]["runtime_readiness"]["ready"] is False
+
+
+def test_resource_failure_publishes_telemetry_immediately(monkeypatch):
+    control_loop, _, calls = _build_loop(monkeypatch)
+    clock = {"now": 0.0}
+    control_loop._monotonic = lambda: clock["now"]
+    control_loop.telemetry_interval_sec = 1.0
+
+    control_loop.run_once()
+    assert len([c for c in calls if c[0] == "dashboard.metrics"]) == 1
+
+    clock["now"] = 0.2
+    control_loop.resource_monitor.failure = "rss_limit"
+    control_loop.run_once()
+    published = [c for c in calls if c[0] == "dashboard.metrics"]
+    assert len(published) == 2
+

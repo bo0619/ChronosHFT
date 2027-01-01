@@ -290,6 +290,72 @@ class BinanceRateLimitBudgetTests(unittest.TestCase):
 
         sleep.assert_not_called()
 
+    def test_persistent_sqlite_connection_is_reused_and_closed(self):
+        import sqlite3
+
+        real_connect = sqlite3.connect
+        connect_calls = 0
+
+        def counting_connect(*args, **kwargs):
+            nonlocal connect_calls
+            connect_calls += 1
+            return real_connect(*args, **kwargs)
+
+        with patch(
+            "infrastructure.binance_rate_limit_budget.sqlite3.connect",
+            side_effect=counting_connect,
+        ):
+            budget = self.make_budget()
+            now = 300.0
+            self.assertTrue(budget.acquire(5, priority="trading", now_epoch=now).allowed)
+            self.assertTrue(budget.acquire(10, priority="trading", now_epoch=now + 1.0).allowed)
+            budget.record_response({"X-MBX-USED-WEIGHT-1M": "15"}, status_code=200, now_epoch=now + 1.0)
+            snap = budget.snapshot(now + 1.0)
+            self.assertEqual(snap["effective_used_weight"], 15)
+            self.assertEqual(connect_calls, 1)
+            budget.close()
+            self.assertIsNone(budget._connection)
+
+    def test_order_mutations_bypass_global_signed_sleep(self):
+        api = BinanceRestApi(
+            "key",
+            "secret",
+            SequenceSession([]),
+            testnet=True,
+        )
+        sleeps = []
+
+        with patch("gateway.binance.rest_api.time.sleep", side_effect=sleeps.append):
+            api._throttle(EP_ACCOUNT, True, priority="background", method="GET")
+            api._throttle(EP_ORDER, True, priority="trading", method="POST")
+            api._throttle(EP_ORDER, True, priority="emergency", method="DELETE")
+            api._throttle(EP_ACCOUNT, True, priority="background", method="GET")
+
+        # Only the second background signed request sleeps; POST/DELETE order mutations do not.
+        self.assertEqual(len(sleeps), 1)
+        self.assertGreater(sleeps[0], 0.0)
+
+    def test_throttle_sleeps_outside_request_lock(self):
+        api = BinanceRestApi(
+            "key",
+            "secret",
+            SequenceSession([]),
+            testnet=True,
+        )
+        lock_state = []
+
+        def check_lock(_seconds):
+            acquired = api.request_lock.acquire(blocking=False)
+            lock_state.append(acquired)
+            if acquired:
+                api.request_lock.release()
+
+        with patch("gateway.binance.rest_api.time.sleep", side_effect=check_lock):
+            api._throttle(EP_ACCOUNT, True, priority="background", method="GET")
+            api._throttle(EP_ACCOUNT, True, priority="background", method="GET")
+
+        self.assertEqual(lock_state, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

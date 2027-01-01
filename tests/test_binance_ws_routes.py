@@ -160,6 +160,48 @@ class BinanceWebSocketRouteTests(unittest.TestCase):
         self.assertTrue(api.close_requested)
         self.assertEqual(api.stream_threads, {})
 
+    def test_run_forever_enables_tcp_nodelay(self):
+        import socket
+
+        api = BinanceWsApi(lambda _message: None, lambda _error: None)
+        api.active = True
+        recorded_kwargs = []
+
+        class RecordingSocket:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def run_forever(self, **kwargs):
+                recorded_kwargs.append(kwargs)
+                api.active = False
+
+            def close(self):
+                pass
+
+        with patch(
+            "gateway.binance.ws_api.websocket.WebSocketApp",
+            RecordingSocket,
+        ):
+            api._run("wss://example.invalid", "PublicWS")
+
+        self.assertEqual(len(recorded_kwargs), 1)
+        self.assertIn(
+            (socket.IPPROTO_TCP, socket.TCP_NODELAY, 1),
+            recorded_kwargs[0]["sockopt"],
+        )
+
+    def test_fast_json_loads_stdlib_and_orjson_paths(self):
+        from types import SimpleNamespace
+
+        from infrastructure import fast_json
+
+        self.assertEqual(fast_json.loads('{"a": 1}'), {"a": 1})
+        self.assertEqual(fast_json.loads(b'{"b": 2}'), {"b": 2})
+
+        fake_orjson = SimpleNamespace(loads=lambda raw: {"fast": raw})
+        with patch.object(fast_json, "_orjson", fake_orjson):
+            self.assertEqual(fast_json.loads(b"{}"), {"fast": b"{}"})
+
 
 if __name__ == "__main__":
     unittest.main()

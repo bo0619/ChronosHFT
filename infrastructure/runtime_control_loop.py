@@ -60,6 +60,7 @@ class RuntimeControlLoop:
         clock_service=None,
         read_clock_health: Callable | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        monotonic: Callable[[], float] = time.perf_counter,
     ):
         self.config = config
         self.paper_trade = bool(paper_trade)
@@ -82,6 +83,7 @@ class RuntimeControlLoop:
         self.logger = logger
         self.services = services
         self.sleep = sleep
+        self._monotonic = monotonic
         self.readiness_evaluator = readiness_evaluator
         self.readiness_components = (
             readiness_components if readiness_components is not None else {}
@@ -107,6 +109,26 @@ class RuntimeControlLoop:
                 or 0.0
             ),
         )
+        raw_publish_interval = dashboard_config.get("publish_interval_sec")
+        if raw_publish_interval is not None:
+            self.telemetry_interval_sec = max(0.0, float(raw_publish_interval))
+        elif web_dashboard is not None and isinstance(
+            getattr(web_dashboard, "publish_interval_sec", None), (int, float)
+        ):
+            self.telemetry_interval_sec = max(
+                0.0,
+                float(web_dashboard.publish_interval_sec),
+            )
+        elif dashboard_config.get("refresh_interval_ms") is not None:
+            self.telemetry_interval_sec = max(
+                0.20,
+                float(dashboard_config["refresh_interval_ms"]) / 1000.0,
+            )
+        else:
+            self.telemetry_interval_sec = 0.0
+        self._last_telemetry_publish_monotonic = float("-inf")
+        self._last_runtime_metrics: dict = {}
+        self._last_readiness_snapshot: dict | None = None
         self.external_alert_constraint_state: dict = {}
         self.last_recorded_resource_sample_at = None
 
@@ -167,16 +189,62 @@ class RuntimeControlLoop:
                 cancel_active_orders=True,
             )
 
-        runtime_metrics = self._runtime_metrics(resource_snapshot)
-        readiness = self._update_readiness(
-            runtime_metrics,
-            risk_ready=risk_ready,
-            resource_ready=not bool(resource_failure),
+        now = self._monotonic()
+        telemetry_due = (
+            bool(resource_failure)
+            or self.telemetry_interval_sec <= 0.0
+            or (now - self._last_telemetry_publish_monotonic)
+            >= self.telemetry_interval_sec
         )
-        if readiness is not None:
-            runtime_metrics["runtime_readiness"] = readiness.as_dict()
-        if self.telemetry_publisher is not None:
-            self.telemetry_publisher.submit(runtime_metrics)
+        if telemetry_due:
+            runtime_metrics = self._runtime_metrics(resource_snapshot)
+            readiness = self._update_readiness(
+                runtime_metrics,
+                risk_ready=risk_ready,
+                resource_ready=not bool(resource_failure),
+            )
+            if readiness is not None:
+                readiness_dict = readiness.as_dict()
+                runtime_metrics["runtime_readiness"] = readiness_dict
+                self._last_readiness_snapshot = readiness_dict
+            self._last_runtime_metrics = runtime_metrics
+            self._last_telemetry_publish_monotonic = now
+            if self.telemetry_publisher is not None:
+                self.telemetry_publisher.submit(runtime_metrics)
+        else:
+            readiness_dict = None
+            if self.readiness_evaluator is not None:
+                health_inputs = {
+                    "external_alerts": self.services.external_alert_health(
+                        self.external_alerts
+                    ),
+                    "live_evidence": self.services.live_evidence_health(
+                        self.live_evidence_recorder
+                    ),
+                }
+                readiness = self._update_readiness(
+                    health_inputs,
+                    risk_ready=risk_ready,
+                    resource_ready=not bool(resource_failure),
+                )
+                if readiness is not None:
+                    readiness_dict = readiness.as_dict()
+            if (
+                readiness_dict is not None
+                and readiness_dict != self._last_readiness_snapshot
+            ):
+                runtime_metrics = self._runtime_metrics(resource_snapshot)
+                runtime_metrics["runtime_readiness"] = readiness_dict
+                self._last_readiness_snapshot = readiness_dict
+                self._last_runtime_metrics = runtime_metrics
+                self._last_telemetry_publish_monotonic = now
+                if self.telemetry_publisher is not None:
+                    self.telemetry_publisher.submit(runtime_metrics)
+            else:
+                runtime_metrics = dict(self._last_runtime_metrics)
+                runtime_metrics["process_resources"] = resource_snapshot
+                if readiness_dict is not None:
+                    runtime_metrics["runtime_readiness"] = readiness_dict
         self.admin_control.poll_once()
         return runtime_metrics
 

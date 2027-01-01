@@ -772,6 +772,48 @@ class DurableCommandRecoveryTests(unittest.TestCase):
             finally:
                 rebuilt.order_monitor.stop()
 
+    def test_persistent_segment_handle_fdatasync_rotation_and_close(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = os.path.join(temp_dir, "oms.jsonl")
+            config = make_config(path)
+            config["oms"]["journal_segment_max_records"] = 2
+            journal = OMSJournal(config)
+            try:
+                with patch(
+                    "oms.journal._sync_file_data",
+                    wraps=__import__("oms.journal", fromlist=["_sync_file_data"])._sync_file_data,
+                ) as sync_spy:
+                    journal.append("evt", {"n": 1})
+                    first_handle = journal._active_segment_handle
+                    self.assertIsNotNone(first_handle)
+                    journal.append("evt", {"n": 2})
+                    self.assertIs(journal._active_segment_handle, first_handle)
+                    self.assertEqual(sync_spy.call_count, 2)
+
+                    # Rotating closes the previous segment handle and opens a new one.
+                    journal.append("evt", {"n": 3})
+                    self.assertTrue(first_handle.closed)
+                    second_handle = journal._active_segment_handle
+                    self.assertIsNotNone(second_handle)
+                    self.assertIsNot(second_handle, first_handle)
+
+                journal.close()
+                self.assertIsNone(journal._active_segment_handle)
+                self.assertTrue(second_handle.closed)
+
+                # Appending after close transparently reopens and stays replayable.
+                journal.append("evt", {"n": 4})
+                self.assertIsNotNone(journal._active_segment_handle)
+            finally:
+                journal.close()
+
+            replayed = OMSJournal(config)
+            try:
+                records = replayed.load()
+                self.assertEqual([r["payload"]["n"] for r in records], [1, 2, 3, 4])
+            finally:
+                replayed.close()
+
 
 if __name__ == "__main__":
     unittest.main()

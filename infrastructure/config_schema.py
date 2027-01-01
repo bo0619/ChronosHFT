@@ -1483,7 +1483,9 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                                 "slow_handler_ms": POSITIVE,
                                 "alert_interval_sec": POSITIVE,
                                 "shutdown_timeout_sec": POSITIVE,
-                            }
+                                "market_trade_queue_capacity": POSITIVE_INT,
+                            },
+                            optional=("market_trade_queue_capacity",),
                         )
                     }
                 )

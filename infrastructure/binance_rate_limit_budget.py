@@ -87,6 +87,9 @@ class BinanceRateLimitBudget:
             path = Path(__file__).resolve().parents[1] / path
         self.state_path = str(path.resolve())
         self._thread_lock = threading.RLock()
+        self._connection: sqlite3.Connection | None = None
+        self._connection_pid: int | None = None
+        self._last_pruned_bucket: int | None = None
         if self.enabled:
             self._initialize()
 
@@ -149,13 +152,16 @@ class BinanceRateLimitBudget:
         retry_after_sec = max(0.05, (bucket + 1) * 60.0 - now_epoch)
         try:
             with self._thread_lock:
-                connection = self._connect()
+                connection = self._get_connection_locked()
                 try:
                     connection.execute("BEGIN IMMEDIATE")
-                    connection.execute(
-                        "DELETE FROM attempts WHERE minute_bucket < ?",
-                        (bucket - 1,),
-                    )
+                    pruned = False
+                    if self._last_pruned_bucket != bucket:
+                        connection.execute(
+                            "DELETE FROM attempts WHERE minute_bucket < ?",
+                            (bucket - 1,),
+                        )
+                        pruned = True
                     state = connection.execute(
                         "SELECT remote_bucket, remote_used, blocked_until, "
                         "retry_reason FROM state WHERE singleton = 1"
@@ -166,6 +172,8 @@ class BinanceRateLimitBudget:
                     blocked_until = float(blocked_until or 0.0)
                     if blocked_until > now_epoch:
                         connection.commit()
+                        if pruned:
+                            self._last_pruned_bucket = bucket
                         return RateLimitDecision(
                             False,
                             str(retry_reason or "exchange_retry_after"),
@@ -197,6 +205,8 @@ class BinanceRateLimitBudget:
                         recorded_priority = "background"
                     if effective_used + weight > limit:
                         connection.commit()
+                        if pruned:
+                            self._last_pruned_bucket = bucket
                         if emergency:
                             reason = "exchange_request_weight_limit_exhausted"
                         elif trading:
@@ -222,12 +232,18 @@ class BinanceRateLimitBudget:
                         ),
                     )
                     connection.commit()
+                    if pruned:
+                        self._last_pruned_bucket = bucket
                     return RateLimitDecision(True)
-                except BaseException:
-                    connection.rollback()
+                except BaseException as exc:
+                    if connection.in_transaction:
+                        try:
+                            connection.rollback()
+                        except sqlite3.Error:
+                            pass
+                    if isinstance(exc, sqlite3.Error):
+                        self._close_connection_locked()
                     raise
-                finally:
-                    connection.close()
         except Exception as exc:
             if emergency:
                 # A local accounting failure must never suppress a risk-
@@ -278,7 +294,7 @@ class BinanceRateLimitBudget:
             return
 
         with self._thread_lock:
-            connection = self._connect()
+            connection = self._get_connection_locked()
             try:
                 connection.execute("BEGIN IMMEDIATE")
                 state = connection.execute(
@@ -316,11 +332,15 @@ class BinanceRateLimitBudget:
                     ),
                 )
                 connection.commit()
-            except BaseException:
-                connection.rollback()
+            except BaseException as exc:
+                if connection.in_transaction:
+                    try:
+                        connection.rollback()
+                    except sqlite3.Error:
+                        pass
+                if isinstance(exc, sqlite3.Error):
+                    self._close_connection_locked()
                 raise
-            finally:
-                connection.close()
 
     def snapshot(self, now_epoch: float | None = None) -> dict:
         now_epoch = self._valid_now(now_epoch)
@@ -333,7 +353,7 @@ class BinanceRateLimitBudget:
                 "trading_reserve": self.trading_reserve,
             }
         with self._thread_lock:
-            connection = self._connect()
+            connection = self._get_connection_locked()
             try:
                 local_used = int(
                     connection.execute(
@@ -347,8 +367,9 @@ class BinanceRateLimitBudget:
                     "SELECT remote_bucket, remote_used, blocked_until, "
                     "retry_reason FROM state WHERE singleton = 1"
                 ).fetchone()
-            finally:
-                connection.close()
+            except sqlite3.Error:
+                self._close_connection_locked()
+                raise
         remote_bucket, remote_used, blocked_until, retry_reason = (
             state or (-1, 0, 0.0, "")
         )
@@ -376,6 +397,16 @@ class BinanceRateLimitBudget:
             "retry_reason": str(retry_reason or ""),
         }
 
+    def close(self) -> None:
+        with self._thread_lock:
+            self._close_connection_locked()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
     def _initialize(self) -> None:
         path = Path(self.state_path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -384,13 +415,14 @@ class BinanceRateLimitBudget:
                 self.state_path,
                 timeout=self.sqlite_timeout_sec,
                 isolation_level=None,
+                check_same_thread=False,
             )
             try:
                 connection.execute(
                     f"PRAGMA busy_timeout = {int(self.sqlite_timeout_sec * 1000)}"
                 )
                 connection.execute("PRAGMA journal_mode = WAL")
-                connection.execute("PRAGMA synchronous = FULL")
+                connection.execute("PRAGMA synchronous = NORMAL")
                 connection.execute(
                     "CREATE TABLE IF NOT EXISTS attempts("
                     "id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -422,18 +454,43 @@ class BinanceRateLimitBudget:
                     "retry_reason, updated_at"
                     ") VALUES (1, -1, 0, 0, '', 0)"
                 )
-            finally:
+                self._connection = connection
+                self._connection_pid = os.getpid()
+            except BaseException:
                 connection.close()
+                raise
+
+    def _get_connection_locked(self) -> sqlite3.Connection:
+        current_pid = os.getpid()
+        if self._connection is not None and self._connection_pid == current_pid:
+            return self._connection
+        self._close_connection_locked()
+        connection = self._connect()
+        self._connection = connection
+        self._connection_pid = current_pid
+        return connection
+
+    def _close_connection_locked(self) -> None:
+        connection = self._connection
+        self._connection = None
+        self._connection_pid = None
+        if connection is not None:
+            try:
+                connection.close()
+            except sqlite3.Error:
+                pass
 
     def _connect(self):
         connection = sqlite3.connect(
             self.state_path,
             timeout=self.sqlite_timeout_sec,
             isolation_level=None,
+            check_same_thread=False,
         )
         connection.execute(
             f"PRAGMA busy_timeout = {int(self.sqlite_timeout_sec * 1000)}"
         )
+        connection.execute("PRAGMA synchronous = NORMAL")
         return connection
 
     @staticmethod

@@ -143,6 +143,7 @@ class BinanceRestApi:
         self.endpoint_cooldown_until = {}
         self.min_signed_interval_sec = 0.20
         self.min_public_interval_sec = 0.05
+        self.min_order_interval_sec = 0.0
         self.endpoint_intervals = {
             EP_RPI_DEPTH: 1.00,
             EP_COMMISSION_RATE: 1.00,
@@ -153,7 +154,7 @@ class BinanceRestApi:
             EP_USER_TRADES: 0.50,
             EP_INCOME: 2.00,
             EP_COUNTDOWN_CANCEL_ALL: 1.00,
-            EP_ORDER: 0.10,
+            EP_ORDER: 0.0,
             EP_ALL_OPEN_ORDERS: 0.30,
             EP_LEVERAGE: 0.30,
             EP_MARGIN_TYPE: 0.30,
@@ -184,51 +185,68 @@ class BinanceRestApi:
         params=None,
         *,
         priority: str = "background",
+        method: str = "",
     ):
-        min_interval = self.min_signed_interval_sec if signed else self.min_public_interval_sec
-        endpoint_interval = max(min_interval, self.endpoint_intervals.get(endpoint, min_interval))
-        emergency = str(priority or "").lower() in {
+        normalized_priority = str(priority or "").lower()
+        emergency = normalized_priority in {
             "emergency",
             "safety",
             "reduce_only",
         }
+        normalized_method = str(method or "").upper()
+        is_order_mutation = (
+            endpoint == EP_ORDER
+            and normalized_method in {"POST", "DELETE"}
+        )
+        bypass_global = emergency or is_order_mutation
+        if bypass_global:
+            global_interval = 0.0
+            configured_ep = float(self.endpoint_intervals.get(endpoint, 0.0) or 0.0)
+            endpoint_interval = (
+                max(float(self.min_order_interval_sec or 0.0), configured_ep)
+                if endpoint == EP_ORDER
+                else configured_ep
+            )
+        else:
+            global_interval = (
+                self.min_signed_interval_sec if signed else self.min_public_interval_sec
+            )
+            endpoint_interval = max(
+                global_interval,
+                float(self.endpoint_intervals.get(endpoint, global_interval) or 0.0),
+            )
+
         throttle_key = endpoint
         if endpoint == EP_OPEN_ORDERS and (params or {}).get("symbol"):
             throttle_key = (
                 f"{endpoint}:{str(params['symbol']).strip().upper()}"
             )
+        elif endpoint == EP_ORDER and normalized_method == "GET":
+            throttle_key = f"GET:{endpoint}"
 
         with self.request_lock:
             now = time.perf_counter()
-            global_wait = max(0.0, min_interval - (now - self.last_request_ts))
-            endpoint_wait = max(
-                0.0,
-                endpoint_interval
-                - (
-                    now
-                    - self.endpoint_last_request_ts.get(
-                        throttle_key,
-                        0.0,
-                    )
-                ),
-            )
+            earliest = now
+            if global_interval > 0.0 and self.last_request_ts > 0.0:
+                earliest = max(earliest, self.last_request_ts + global_interval)
+            if endpoint_interval > 0.0:
+                prev_ep = self.endpoint_last_request_ts.get(throttle_key, 0.0)
+                if prev_ep > 0.0:
+                    earliest = max(earliest, prev_ep + endpoint_interval)
             # Local transport backoff from normal traffic must not delay
             # cancellation or reduce-only recovery. Exchange Retry-After
             # remains authoritative in the cross-process budget coordinator.
-            cooldown_wait = (
-                0.0
-                if emergency
-                else max(
-                    0.0,
-                    self.endpoint_cooldown_until.get(endpoint, 0.0) - now,
-                )
-            )
-            wait_time = max(global_wait, endpoint_wait, cooldown_wait)
-            if wait_time > 0:
-                time.sleep(wait_time)
-            stamp = time.perf_counter()
-            self.last_request_ts = stamp
-            self.endpoint_last_request_ts[throttle_key] = stamp
+            if not emergency:
+                cooldown_until = self.endpoint_cooldown_until.get(endpoint, 0.0)
+                if cooldown_until > earliest:
+                    earliest = cooldown_until
+            wait_time = max(0.0, earliest - now)
+            if not bypass_global:
+                self.last_request_ts = earliest
+            self.endpoint_last_request_ts[throttle_key] = earliest
+
+        if wait_time > 0.0:
+            time.sleep(wait_time)
 
     @staticmethod
     def _request_weight(method: str, endpoint: str, params: dict) -> int:
@@ -523,6 +541,7 @@ class BinanceRestApi:
                 signed,
                 base_params,
                 priority=resolved_priority,
+                method=method,
             )
             req_params = dict(base_params)
 

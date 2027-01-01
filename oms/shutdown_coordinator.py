@@ -288,6 +288,10 @@ class OMSShutdownCoordinator(OMSComponent):
         with owner.lock:
             owner._refresh_outbound_gate_locked("oms_stopped")
 
+        close_journal = getattr(owner.journal, "close", None)
+        if callable(close_journal):
+            close_journal()
+
         fence_released = True
         if (
             owner.single_writer_fence is not None

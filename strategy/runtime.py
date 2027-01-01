@@ -34,6 +34,13 @@ class StrategyRuntime:
         )
         if self.control_queue_capacity <= 0:
             raise ValueError("strategy runtime control_queue_capacity must be positive")
+        self.market_trade_queue_capacity = int(
+            self.config.get("market_trade_queue_capacity", 4096) or 0
+        )
+        if self.market_trade_queue_capacity <= 0:
+            raise ValueError(
+                "strategy runtime market_trade_queue_capacity must be positive"
+            )
         self.queue_warn_depth = int(self.config.get("queue_warn_depth", 100))
         self.slow_handler_ms = float(self.config.get("slow_handler_ms", 100.0))
         self.alert_interval_sec = float(self.config.get("alert_interval_sec", 5.0))
@@ -45,6 +52,7 @@ class StrategyRuntime:
         self._condition = Condition()
         self._control_queue = deque()
         self._market_queue = deque()
+        self._trade_queue = deque()
         self._pending_market = {}
         self._active = False
         self._thread = None
@@ -60,11 +68,14 @@ class StrategyRuntime:
         self._stats = {
             "control_depth": 0,
             "market_depth": 0,
+            "market_trade_depth": 0,
             "max_control_depth": 0,
             "max_market_depth": 0,
+            "max_market_trade_depth": 0,
             "control_queue_overflow_count": 0,
             "control_queue_overflow_latched": False,
             "coalesced_market_events": 0,
+            "dropped_market_trades": 0,
             "processed": 0,
             "last_kind": "",
             "last_wait_ms": 0.0,
@@ -109,6 +120,10 @@ class StrategyRuntime:
             key: (started_at, payload)
             for key, (_enqueued_at, payload) in self._pending_market.items()
         }
+        self._trade_queue = deque(
+            (started_at, payload)
+            for _enqueued_at, payload in self._trade_queue
+        )
 
     def stop(self, timeout_sec=None):
         self._active = False
@@ -171,7 +186,7 @@ class StrategyRuntime:
         self._submit_market("orderbook", getattr(orderbook, "symbol", ""), orderbook)
 
     def on_market_trade(self, trade):
-        self._submit_market("market_trade", getattr(trade, "symbol", ""), trade)
+        self._submit_market_trade(trade)
 
     def on_order(self, snapshot):
         self._submit_control("order", snapshot)
@@ -193,8 +208,14 @@ class StrategyRuntime:
             snapshot = dict(self._stats)
             snapshot["active"] = bool(self._active)
             snapshot["control_queue_capacity"] = self.control_queue_capacity
+            snapshot["market_trade_queue_capacity"] = (
+                self.market_trade_queue_capacity
+            )
             snapshot["control_depth"] = len(self._control_queue)
-            snapshot["market_depth"] = len(self._market_queue)
+            snapshot["market_trade_depth"] = len(self._trade_queue)
+            snapshot["market_depth"] = (
+                len(self._market_queue) + len(self._trade_queue)
+            )
             now = time.perf_counter()
             oldest_control_wait_ms = 0.0
             if self._control_queue:
@@ -205,6 +226,13 @@ class StrategyRuntime:
                 first_seen_at = self._pending_market.get(first_key, (0.0, None))[0]
                 if first_seen_at:
                     oldest_market_wait_ms = max(0.0, (now - first_seen_at) * 1000.0)
+            if self._trade_queue:
+                first_trade_at = self._trade_queue[0][0]
+                if first_trade_at:
+                    oldest_market_wait_ms = max(
+                        oldest_market_wait_ms,
+                        max(0.0, (now - first_trade_at) * 1000.0),
+                    )
             inflight_ms = 0.0
             inflight_wait_ms = 0.0
             if self._inflight["started_at"]:
@@ -232,6 +260,24 @@ class StrategyRuntime:
             else:
                 self._pending_market[key] = (enqueued_at, payload)
                 self._market_queue.append(key)
+            self._refresh_depth_stats_locked()
+            self._maybe_warn_backlog_locked()
+            self._condition.notify()
+
+    def _submit_market_trade(self, payload):
+        enqueued_at = time.perf_counter()
+        with self._condition:
+            if len(self._trade_queue) >= self.market_trade_queue_capacity:
+                self._trade_queue.popleft()
+                self._stats["dropped_market_trades"] += 1
+                if enqueued_at - self._last_alert_at >= self.alert_interval_sec:
+                    self._last_alert_at = enqueued_at
+                    logger.warning(
+                        "[StrategyRuntime] market trade queue full "
+                        f"(capacity={self.market_trade_queue_capacity}); "
+                        f"dropped_total={self._stats['dropped_market_trades']}"
+                    )
+            self._trade_queue.append((enqueued_at, payload))
             self._refresh_depth_stats_locked()
             self._maybe_warn_backlog_locked()
             self._condition.notify()
@@ -278,14 +324,24 @@ class StrategyRuntime:
 
     def _refresh_depth_stats_locked(self):
         control_depth = len(self._control_queue)
-        market_depth = len(self._market_queue)
+        trade_depth = len(self._trade_queue)
+        market_depth = len(self._market_queue) + trade_depth
         self._stats["control_depth"] = control_depth
+        self._stats["market_trade_depth"] = trade_depth
         self._stats["market_depth"] = market_depth
         self._stats["max_control_depth"] = max(self._stats["max_control_depth"], control_depth)
+        self._stats["max_market_trade_depth"] = max(
+            self._stats["max_market_trade_depth"],
+            trade_depth,
+        )
         self._stats["max_market_depth"] = max(self._stats["max_market_depth"], market_depth)
 
     def _maybe_warn_backlog_locked(self):
-        total_depth = len(self._control_queue) + len(self._market_queue)
+        total_depth = (
+            len(self._control_queue)
+            + len(self._market_queue)
+            + len(self._trade_queue)
+        )
         if total_depth < self.queue_warn_depth:
             return
         now = time.perf_counter()
@@ -294,7 +350,8 @@ class StrategyRuntime:
         self._last_alert_at = now
         logger.warning(
             f"[StrategyRuntime] backlog warning depth={total_depth} "
-            f"(control={len(self._control_queue)} market={len(self._market_queue)})"
+            f"(control={len(self._control_queue)} "
+            f"market={len(self._market_queue)} trades={len(self._trade_queue)})"
         )
 
     def _run(self):
@@ -307,16 +364,36 @@ class StrategyRuntime:
 
     def _pop_next_work(self, block: bool):
         with self._condition:
-            while block and self._active and not self._control_queue and not self._market_queue:
+            while (
+                block
+                and self._active
+                and not self._control_queue
+                and not self._market_queue
+                and not self._trade_queue
+            ):
                 self._condition.wait(timeout=1.0)
             if block and not self._active:
                 return None
-            if not self._control_queue and not self._market_queue:
+            if not self._control_queue and not self._market_queue and not self._trade_queue:
                 return None
             if self._control_queue:
                 kind, enqueued_at, payload = self._control_queue.popleft()
                 self._refresh_depth_stats_locked()
                 return kind, enqueued_at, payload
+
+            pop_trade = False
+            if self._trade_queue and self._market_queue:
+                trade_at = self._trade_queue[0][0]
+                book_key = self._market_queue[0]
+                book_at = self._pending_market.get(book_key, (trade_at, None))[0]
+                pop_trade = trade_at <= book_at
+            elif self._trade_queue:
+                pop_trade = True
+
+            if pop_trade:
+                enqueued_at, payload = self._trade_queue.popleft()
+                self._refresh_depth_stats_locked()
+                return "market_trade", enqueued_at, payload
 
             key = self._market_queue.popleft()
             enqueued_at, payload = self._pending_market.pop(key, (time.perf_counter(), None))

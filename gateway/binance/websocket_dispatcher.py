@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 
 from event.type import EVENT_ORDERBOOK
+from infrastructure.fast_json import loads as fast_json_loads
 
 from .account_stream import BinanceAccountStreamParser
 from .market_stream import BinanceMarketStreamParser
@@ -51,7 +51,7 @@ class BinanceWebSocketDispatcher:
             clock_offset_ms,
         ) = dependencies.capture_timestamp()
         try:
-            msg = json.loads(raw_msg)
+            msg = fast_json_loads(raw_msg)
         except Exception as exc:
             dependencies.emit_fault(
                 "WS_PARSE_ERROR",
