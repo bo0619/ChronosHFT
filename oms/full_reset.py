@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-
 from event.type import LifecycleState
 from infrastructure.logger import logger
 
@@ -42,6 +40,7 @@ class OMSFullResetCoordinator(OMSComponent):
             "account",
             "backfill_external_cash_flow_history",
             "clear_transient_guards",
+            "clock",
             "command_fence_timeout_sec",
             "config",
             "exchange_id_map",
@@ -89,7 +88,7 @@ class OMSFullResetCoordinator(OMSComponent):
         try:
             if not self._ensure_venue_dead_man_switch_armed("full_reset"):
                 return
-            command_fence_started = time.perf_counter()
+            command_fence_started = self.clock.monotonic()
             discovered_orders = self.query_open_orders()
             if discovered_orders is None:
                 raise RuntimeError(
@@ -139,14 +138,14 @@ class OMSFullResetCoordinator(OMSComponent):
             fence_remaining = max(
                 0.0,
                 self.command_fence_timeout_sec
-                - (time.perf_counter() - command_fence_started),
+                - (self.clock.monotonic() - command_fence_started),
             )
             if fence_remaining > 0:
                 self._audit(
                     "command_fence_wait",
                     remaining_sec=fence_remaining,
                 )
-                time.sleep(fence_remaining)
+                self.clock.sleep(fence_remaining)
 
             # A pre-freeze submit may arrive after the first mass cancel but
             # cannot arrive after its signed recvWindow expires. Cancel again
@@ -213,7 +212,7 @@ class OMSFullResetCoordinator(OMSComponent):
                     self.exposure.tracked_symbols()
                 )
                 reset_terminal_orders = []
-                reset_time = time.time()
+                reset_time = self.clock.wall_time()
                 for order in self.orders.values():
                     if not order.is_active():
                         continue
@@ -269,8 +268,8 @@ class OMSFullResetCoordinator(OMSComponent):
                     balances=account_balances,
                     maintenance_margin=account.get("totalMaintMargin"),
                     margin_balance=account.get("totalMarginBalance"),
-                    margin_snapshot_time=time.time(),
-                    margin_snapshot_monotonic=time.perf_counter(),
+                    margin_snapshot_time=self.clock.wall_time(),
+                    margin_snapshot_monotonic=self.clock.monotonic(),
                 )
                 self._account_state_event_time = max(
                     float(self._account_state_event_time or 0.0),

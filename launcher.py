@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from infrastructure.config_scaling import load_root_config
+from infrastructure.interpreter_tuning import configure_single_thread_blas
 from infrastructure.paper_trade import is_paper_trade
 
 WORKSPACE_DIR = Path(__file__).resolve().parent
@@ -62,6 +63,7 @@ class ProcessWatchdog:
             print(f"[{datetime.now().strftime('%H:%M:%S')}] Starting process...")
             process = None
             try:
+                configure_single_thread_blas()
                 process = subprocess.Popen(
                     [
                         sys.executable,

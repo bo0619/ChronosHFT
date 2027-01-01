@@ -164,7 +164,7 @@ class GLFTCalibrator:
         self.sigma_bps = min(self.sigma_bps, self.sigma_max)
         self.sigma_bps = max(self.sigma_bps, 0.1)  # 下限保护
 
-    def on_orderbook(self, ob: OrderBook):
+    def on_orderbook(self, ob: OrderBook, *, now_monotonic: float | None = None):
         bid, bid_qty = ob.get_best_bid()
         ask, ask_qty = ob.get_best_ask()
         if (
@@ -176,7 +176,11 @@ class GLFTCalibrator:
             return
 
         mid = (bid + ask) / 2.0
-        now_monotonic = time.perf_counter()
+        now_monotonic = (
+            time.perf_counter()
+            if now_monotonic is None
+            else float(now_monotonic)
+        )
         if self.paper_intensity:
             self.paper_intensity.on_book(mid, now_monotonic)
         if self.queue_imbalance:

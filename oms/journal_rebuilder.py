@@ -15,7 +15,10 @@ from event.type import (
 from infrastructure.logger import logger
 
 from .component import OMSComponent
-from .execution_identity import retain_cursor_uncovered_execution_ids
+from .execution_identity import (
+    compact_execution_id_queue,
+    retain_cursor_uncovered_execution_ids,
+)
 from .journal import JournalCorruptionError
 from .order import Order
 
@@ -25,6 +28,7 @@ class OMSJournalRebuilder(OMSComponent):
 
     OWNER_READS = frozenset(
         {
+            "EXECUTION_ID_MAX",
             "TOMBSTONE_MAX",
             "_apply_recovered_command_result",
             "_apply_recovered_execution",
@@ -38,6 +42,7 @@ class OMSJournalRebuilder(OMSComponent):
             "_venue_guard_owner",
             "account",
             "exchange_id_map",
+            "execution_id_queue",
             "execution_ids",
             "exposure",
             "journal",
@@ -900,6 +905,7 @@ class OMSJournalRebuilder(OMSComponent):
         with self.lock:
             self.exchange_id_map.clear()
             self.execution_ids.clear()
+            self.execution_id_queue.clear()
             self.terminated_oids.clear()
             self.terminated_oid_queue.clear()
             self.exposure.restore_strategy_ledgers(
@@ -971,6 +977,11 @@ class OMSJournalRebuilder(OMSComponent):
                 recovered_terminal_ids += 1
 
             self.execution_ids.intersection_update(retained_execution_ids)
+            compact_execution_id_queue(
+                self.execution_ids,
+                self.execution_id_queue,
+                max_size=self.EXECUTION_ID_MAX,
+            )
             self.order_store.replace_active(recovered_active_order_values)
             self.exposure.update_open_orders(self.orders)
             self.account.calculate()

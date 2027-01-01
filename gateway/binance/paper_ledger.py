@@ -43,17 +43,22 @@ class PaperLedgerPort:
 class PaperLedger:
     """Apply fills atomically on the Paper matching worker."""
 
-    __slots__ = ("_config", "_port", "_state")
+    __slots__ = ("_config", "_monotonic_fn", "_port", "_state", "_wall_time_fn")
 
     def __init__(
         self,
         state: PaperVenueState,
         port: PaperLedgerPort,
         config: PaperLedgerConfig,
+        *,
+        wall_time_fn: Callable[[], float] = time.time,
+        monotonic_fn: Callable[[], float] = time.perf_counter,
     ):
         self._state = state
         self._port = port
         self._config = config
+        self._wall_time_fn = wall_time_fn
+        self._monotonic_fn = monotonic_fn
 
     @property
     def state(self) -> PaperVenueState:
@@ -77,7 +82,7 @@ class PaperLedger:
         )
         if quantity <= 1e-12:
             return False
-        transaction_time = time.time()
+        transaction_time = self._wall_time_fn()
         context = dict(fill_context) if isinstance(fill_context, dict) else {}
         book = state.books.get(order.request.symbol)
         best_bid_at_fill = None
@@ -93,7 +98,7 @@ class PaperLedger:
         )
         quote_age_ms = max(
             0.0,
-            (time.perf_counter() - order.created_monotonic) * 1000.0,
+            (self._monotonic_fn() - order.created_monotonic) * 1000.0,
         )
         realized_pnl = self.apply_position_fill(
             order.request.symbol,
@@ -231,7 +236,7 @@ class PaperLedger:
             return False
         removed = order.remaining
         order.status = "EXPIRED"
-        order.update_ms = int(time.time() * 1000)
+        order.update_ms = int(self._wall_time_fn() * 1000)
         self._port.remove_from_later_local_queue(order, removed)
         self.emit_order_event(
             order,
@@ -246,7 +251,7 @@ class PaperLedger:
             return False
         removed = order.remaining
         order.status = "CANCELED"
-        order.update_ms = int(time.time() * 1000)
+        order.update_ms = int(self._wall_time_fn() * 1000)
         self._port.remove_from_later_local_queue(order, removed)
         self.emit_order_event(
             order,
@@ -405,7 +410,7 @@ class PaperLedger:
                 balances=balances,
                 positions=positions,
                 reason=reason,
-                event_time=time.time(),
+                event_time=self._wall_time_fn(),
             )
         )
         return True

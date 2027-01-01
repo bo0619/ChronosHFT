@@ -21,7 +21,10 @@ from event.type import (
 from infrastructure.logger import logger
 
 from .component import OMSComponent
-from .execution_identity import discard_cursor_covered_execution_ids
+from .execution_identity import (
+    discard_cursor_covered_execution_ids,
+    remember_execution_id,
+)
 from .journal import JournalError
 from .order import Order
 
@@ -37,6 +40,7 @@ class OMSAccountTruth(OMSComponent):
 
     OWNER_READS = frozenset(
         {
+            "EXECUTION_ID_MAX",
             "_apply_event",
             "_audit",
             "_emit_order_update",
@@ -59,6 +63,7 @@ class OMSAccountTruth(OMSComponent):
             "clock",
             "config",
             "exchange_id_map",
+            "execution_id_queue",
             "execution_ids",
             "exposure",
             "external_cash_flow_assets",
@@ -83,6 +88,7 @@ class OMSAccountTruth(OMSComponent):
             "query_order",
             "query_user_trades",
             "rest_confirmed_execution_ids",
+            "trade_tail_verification_enabled",
             "trade_cursors",
             "trade_recovery_id_overlap",
             "trade_recovery_lookback_ms",
@@ -216,7 +222,12 @@ class OMSAccountTruth(OMSComponent):
                 journal_ts=str(metadata.get("ts", "") or ""),
                 journal_hash=str(metadata.get("hash", "") or ""),
             )
-        self.execution_ids.add(execution_id)
+        remember_execution_id(
+            self.execution_ids,
+            self.execution_id_queue,
+            execution_id,
+            max_size=self.EXECUTION_ID_MAX,
+        )
         return True
 
     def _on_order_truth_check(self, reason: str, suspicious_oid: str = None):
@@ -453,7 +464,7 @@ class OMSAccountTruth(OMSComponent):
             policy=ExecutionPolicy.PASSIVE,
             tag="exchange_recovered",
         )
-        order = Order(client_oid, intent)
+        order = Order(client_oid, intent, clock=getattr(self, "clock", None))
         order.mark_submitting()
         order.mark_new(exchange_oid=exchange_oid)
         self.order_store.add(order)
@@ -611,7 +622,15 @@ class OMSAccountTruth(OMSComponent):
                 self.execution_ids,
                 symbol=symbol,
                 trade_id=trade_id,
+                order_queue=self.execution_id_queue,
             )
+            if self.rest_confirmed_execution_ids:
+                discard_cursor_covered_execution_ids(
+                    self.rest_confirmed_execution_ids,
+                    symbol=symbol,
+                    trade_id=trade_id,
+                    keep=self.trade_tail_expected_ids.get(symbol, ()),
+                )
         return True
 
     def _apply_exchange_trade(self, trade: dict) -> bool:
@@ -674,7 +693,8 @@ class OMSAccountTruth(OMSComponent):
         execution_id = f"{venue}:{symbol}:{trade_id}"
         with self.lock:
             if execution_id in self.execution_ids:
-                self.rest_confirmed_execution_ids.add(execution_id)
+                if execution_id in self.trade_tail_expected_ids.get(symbol, ()):
+                    self.rest_confirmed_execution_ids.add(execution_id)
                 self._advance_trade_cursor(
                     symbol,
                     trade_id,
@@ -743,7 +763,8 @@ class OMSAccountTruth(OMSComponent):
                 self._record_order_snapshot(order, "terminal_restored_after_trade_backfill")
                 self._emit_order_update(order)
         with self.lock:
-            self.rest_confirmed_execution_ids.add(execution_id)
+            if execution_id in self.trade_tail_expected_ids.get(symbol, ()):
+                self.rest_confirmed_execution_ids.add(execution_id)
         self._advance_trade_cursor(symbol, trade_id, update.update_time, source="rest_backfill")
         return True
 
@@ -853,6 +874,8 @@ class OMSAccountTruth(OMSComponent):
         trade_id: int | None = None,
         reason: str = "execution_update",
     ) -> bool:
+        if not self.trade_tail_verification_enabled:
+            return True
         if not callable(getattr(self.gateway, "get_user_trades", None)):
             return True
         symbol = str(symbol or "").upper()
@@ -937,7 +960,11 @@ class OMSAccountTruth(OMSComponent):
                 if not cleaned:
                     with self.lock:
                         self.trade_tail_verification_inflight.discard(symbol)
-                        self.trade_tail_expected_ids.pop(symbol, None)
+                        removed = self.trade_tail_expected_ids.pop(symbol, None)
+                        if removed:
+                            self.rest_confirmed_execution_ids.difference_update(
+                                removed
+                            )
 
         handle = self._submit_background_task(
             f"trade-tail:{symbol}",
@@ -948,6 +975,11 @@ class OMSAccountTruth(OMSComponent):
         if handle is None:
             with self.lock:
                 self.trade_tail_verification_inflight.discard(symbol)
+                removed = self.trade_tail_expected_ids.pop(symbol, None)
+                if removed:
+                    self.rest_confirmed_execution_ids.difference_update(
+                        removed
+                    )
             return False
         return True
 

@@ -85,9 +85,18 @@ class RiskManager:
         config: dict,
         oms: RiskOMSPort | None = None,
         gateway=None,
+        *,
+        clock=None,
+        market_cache=None,
     ):
         self.engine = engine
         self.oms = oms
+        self.clock = clock if clock is not None else getattr(oms, "clock", None)
+        self.market_cache = (
+            market_cache
+            if market_cache is not None
+            else getattr(oms, "market_cache", None)
+        )
         self.config = config.get("risk", {})
 
         self.active = self.config.get("active", True)
@@ -184,6 +193,8 @@ class RiskManager:
             clear_trading_mode=self._clear_trading_mode,
             tracked_symbols=self._tracked_symbols,
             reduce_only_mode=OMSCapabilityMode.REDUCE_ONLY,
+            monotonic_fn=self._monotonic,
+            market_cache=self.market_cache,
         )
 
         tech = self.config.get("tech_health", {})
@@ -278,6 +289,7 @@ class RiskManager:
             current_risk_day=self._current_risk_day,
             set_trading_mode=self._set_trading_mode,
             clear_trading_mode=self._clear_trading_mode,
+            wall_time_fn=self._wall_time,
         )
         self.market_risk = MarketRiskController(
             risk_config=self.config,
@@ -325,6 +337,9 @@ class RiskManager:
             venue_freeze_recovery_updates=(
                 self.venue_freeze_recovery_updates
             ),
+            wall_time_fn=self._wall_time,
+            monotonic_fn=self._monotonic,
+            market_cache=self.market_cache,
         )
 
         self.risk_state_repository.restore()
@@ -407,7 +422,7 @@ class RiskManager:
             getattr(account, "cash_flow_snapshot_time", 0.0) or 0.0
         )
         venue_dms_status = self.venue_dms.status_snapshot()
-        now = time.time()
+        now = self._wall_time()
         return {
             "active": bool(self.active),
             "risk_day": self.risk_day,
@@ -493,9 +508,21 @@ class RiskManager:
     def funding_guard_policy(self) -> FundingGuardPolicy:
         return self.funding_guard.policy
 
-    @staticmethod
-    def _current_risk_day() -> str:
-        return datetime.now(timezone.utc).date().isoformat()
+    def _wall_time(self) -> float:
+        if self.clock is not None:
+            return float(self.clock.wall_time())
+        return time.time()
+
+    def _monotonic(self) -> float:
+        if self.clock is not None:
+            return float(self.clock.monotonic())
+        return time.perf_counter()
+
+    def _current_risk_day(self) -> str:
+        return datetime.fromtimestamp(
+            self._wall_time(),
+            tz=timezone.utc,
+        ).date().isoformat()
 
 
     def check_funding_guard(self, now: float = None) -> bool:

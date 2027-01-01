@@ -11,8 +11,10 @@ class OrderManager:
         dirty_callback=None,
         monitor_config=None,
         start_thread=True,
+        clock=None,
     ):
         self.dirty_callback = dirty_callback
+        self.clock = clock
 
         self.monitored_orders = {}
         self.lock = threading.RLock()
@@ -41,9 +43,14 @@ class OrderManager:
             )
             self.check_thread.start()
 
+    def _monotonic(self) -> float:
+        if self.clock is not None:
+            return float(self.clock.monotonic())
+        return time.perf_counter()
+
     def track_prepared_order(self, order):
         """Track a durably prepared order before transport can emit updates."""
-        submitted_at = time.perf_counter()
+        submitted_at = self._monotonic()
         with self.lock:
             self.monitored_orders[order.client_oid] = {
                 "symbol": order.intent.symbol,
@@ -56,7 +63,7 @@ class OrderManager:
 
     def recover_order(self, order):
         """Resume truth auditing for an active order restored from the ledger."""
-        recovered_at = time.perf_counter()
+        recovered_at = self._monotonic()
         with self.lock:
             self.monitored_orders[order.client_oid] = {
                 "symbol": order.intent.symbol,
@@ -90,12 +97,12 @@ class OrderManager:
                 OrderStatus.SUBMIT_UNKNOWN,
                 OrderStatus.CANCEL_UNKNOWN,
             }:
-                self.monitored_orders[order_id]["last_ack_time"] = time.perf_counter()
+                self.monitored_orders[order_id]["last_ack_time"] = self._monotonic()
                 self.monitored_orders[order_id]["ack_timeout_reported"] = False
                 self.monitored_orders[order_id]["last_timeout_reported_at"] = 0.0
 
     def _check_once(self, now=None):
-        now = time.perf_counter() if now is None else now
+        now = self._monotonic() if now is None else now
         suspicious_oid = None
 
         with self.lock:

@@ -596,12 +596,16 @@ class LocalWebDashboard:
                 else web_config.get("history_interval_sec", 1.0)
             ),
         )
+        default_publish_interval = max(
+            0.20,
+            float(web_config.get("refresh_interval_ms", 1000) or 1000) / 1000.0,
+        )
         self.publish_interval_sec = max(
             0.0,
             float(
                 publish_interval_sec
                 if publish_interval_sec is not None
-                else web_config.get("publish_interval_sec", 0.20)
+                else web_config.get("publish_interval_sec", default_publish_interval)
             ),
         )
         self.snapshot_stale_after_sec = max(
@@ -1446,14 +1450,6 @@ class LocalWebDashboard:
             and self.publish_interval_sec > 0.0
             and now_monotonic - self._last_publish_monotonic < self.publish_interval_sec
         ):
-            if runtime_metrics is not None:
-                safe_runtime = _safe_value(runtime_metrics)
-                with self._lock:
-                    if isinstance(safe_runtime, dict):
-                        self._runtime_metrics = self._deep_merge(
-                            self._runtime_metrics,
-                            safe_runtime,
-                        )
             return False
 
         component_snapshots = self._collect_component_snapshots(runtime_metrics)

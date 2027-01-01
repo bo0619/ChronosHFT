@@ -35,6 +35,7 @@ class AccountRiskController:
         current_risk_day,
         set_trading_mode,
         clear_trading_mode,
+        wall_time_fn=time.time,
     ) -> None:
         self.active = active
         self.oms = oms
@@ -52,6 +53,7 @@ class AccountRiskController:
         self._current_risk_day = current_risk_day
         self._set_trading_mode = set_trading_mode
         self._clear_trading_mode = clear_trading_mode
+        self._wall_time_fn = wall_time_fn
 
         margin = risk_config.get("margin_health", {})
         self.margin_health_enabled = bool(margin.get("enabled", True))
@@ -361,7 +363,7 @@ class AccountRiskController:
             snapshot_time = 0.0
             synced = False
         snapshot_age_sec = (
-            max(0.0, time.time() - snapshot_time)
+            max(0.0, self._wall_time_fn() - snapshot_time)
             if snapshot_time
             else float("inf")
         )
@@ -423,7 +425,7 @@ class AccountRiskController:
                 "margin_health:invalid_snapshot_time",
             )
             return False
-        snapshot_age_sec = max(0.0, time.time() - snapshot_time) if snapshot_time else float("inf")
+        snapshot_age_sec = max(0.0, self._wall_time_fn() - snapshot_time) if snapshot_time else float("inf")
         if (
             self.margin_snapshot_max_age_sec > 0.0
             and snapshot_age_sec > self.margin_snapshot_max_age_sec

@@ -56,13 +56,9 @@ from strategy.model_readiness import (
     evaluate_symbol_readiness,
     readiness_requirements,
 )
-from strategy.quote_decision import (
-    QuoteDecisionEngine,
-    QuoteDecisionInput,
-)
-from strategy.quote_retention import (
-    KEEP, RISK_REQUOTE, QueueRetention,
-)
+from strategy.alpha_maker import AlphaMakerMixin
+from strategy.quote_decision import QuoteDecisionEngine, QuoteDecisionInput
+from strategy.quote_retention import KEEP, RISK_REQUOTE, QueueRetention
 from strategy.quote_math import (
     ADAPTIVE_GLFT_FORMULA_VERSION,
     GLFT_FORMULA_VERSION,
@@ -121,7 +117,7 @@ class _PortfolioAssetState:
     updated_at_monotonic: float
 
 
-class GLFTStrategy(FastRequoteMixin, MarketExecutionMixin, AdaptiveQuotingStrategy):
+class GLFTStrategy(AlphaMakerMixin, FastRequoteMixin, MarketExecutionMixin, AdaptiveQuotingStrategy):
     """GLFT Model A strategy with one fixed-notional inventory unit."""
 
     def __init__(
@@ -571,6 +567,7 @@ class GLFTStrategy(FastRequoteMixin, MarketExecutionMixin, AdaptiveQuotingStrate
         )
         self.init_execution_mode(self.strat_conf, live_mode=self.live_mode)
         self.init_fast_requote(self.adaptive_config, live_mode=self.live_mode)
+        self.init_alpha_maker(self.alpha_config, live_mode=self.live_mode)
         if self.live_mode:
             if not self.execution.supports_strategy_evidence:
                 raise ValueError(
@@ -1412,8 +1409,9 @@ class GLFTStrategy(FastRequoteMixin, MarketExecutionMixin, AdaptiveQuotingStrate
             return
 
         calibrator, model, gate = self._get_components(symbol)
-        calibrator.on_orderbook(ob)
+        calibrator.on_orderbook(ob, now_monotonic=now)
         self.feature_engine.on_orderbook(ob)
+        self.observe_alpha_book(symbol, ob, now)
 
         if not self.quote_cycle_due(symbol, mid, now):
             return
@@ -1711,6 +1709,10 @@ class GLFTStrategy(FastRequoteMixin, MarketExecutionMixin, AdaptiveQuotingStrate
                 symbol, mid, bid_1, ask_1, fair_mid, formula_quote, current_pos,
                 now, alpha_offset_bps, gamma, sigma, self.feature_engine,
             )
+        if self.alpha_maker_enabled:
+            return self.run_alpha_maker_cycle(
+                symbol, mid, bid_1, ask_1, current_pos, now,
+                calibrator, adaptive_context, self.feature_engine)
         passive_tif = self.resolve_passive_time_in_force(
             symbol,
             use_rpi=self.use_rpi,
@@ -2698,6 +2700,7 @@ class GLFTStrategy(FastRequoteMixin, MarketExecutionMixin, AdaptiveQuotingStrate
                 quantity=trade.quantity,
                 observed_at_monotonic=event_monotonic,
             )
+        self.observe_alpha_trade(trade, event_monotonic)
 
     def _rpi_depth_bps(
         self,

@@ -111,7 +111,11 @@ class RuntimeControlLoop:
         self.last_recorded_resource_sample_at = None
 
     def run_forever(self) -> None:
-        tune_interpreter_for_runtime()
+        config = getattr(self, "config", None) or {}
+        resource_config = (config.get("system", {}) or {}).get("resource_monitor", {}) or {}
+        tune_interpreter_for_runtime(
+            cpu_affinity=resource_config.get("main_cpu_affinity"),
+        )
         try:
             while True:
                 self.sleep(0.1)

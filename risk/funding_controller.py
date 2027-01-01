@@ -32,6 +32,8 @@ class FundingRiskController:
         clear_trading_mode: Callable,
         tracked_symbols: Callable[[], set[str]],
         reduce_only_mode,
+        monotonic_fn: Callable[[], float] = time.perf_counter,
+        market_cache=None,
     ) -> None:
         self.root_config = root_config
         self.oms = oms
@@ -39,6 +41,8 @@ class FundingRiskController:
         self.clear_trading_mode = clear_trading_mode
         self.tracked_symbols = tracked_symbols
         self.reduce_only_mode = reduce_only_mode
+        self._monotonic_fn = monotonic_fn
+        self._market_cache = data_cache if market_cache is None else market_cache
         funding = risk_config.get("funding_guard", {})
         funding = funding if isinstance(funding, dict) else {}
         self.policy = FundingGuardPolicy(
@@ -157,7 +161,7 @@ class FundingRiskController:
         healthy = self.evaluate_observation(
             symbol,
             observation,
-            now_monotonic=time.perf_counter(),
+            now_monotonic=self._monotonic_fn(),
         )
         if healthy:
             self.clear_constraint_if_healthy()
@@ -240,13 +244,13 @@ class FundingRiskController:
             return False
         if not self.policy.enabled:
             return True
-        now_monotonic = time.perf_counter() if now is None else float(now)
+        now_monotonic = self._monotonic_fn() if now is None else float(now)
         symbols = sorted(self.tracked_symbols())
         if not symbols:
             return False
         healthy = True
         for symbol in symbols:
-            snapshot = data_cache.get_risk_snapshot(symbol, now=now_monotonic)
+            snapshot = self._market_cache.get_risk_snapshot(symbol, now=now_monotonic)
             observation = self.observation_from_snapshot(symbol, snapshot)
             if not self.evaluate_observation(
                 symbol,

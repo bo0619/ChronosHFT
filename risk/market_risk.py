@@ -61,6 +61,9 @@ class MarketRiskController:
         divergence_recovery_by_symbol,
         venue_recovery_by_venue,
         venue_freeze_recovery_updates: int,
+        wall_time_fn=time.time,
+        monotonic_fn=time.perf_counter,
+        market_cache=None,
     ) -> None:
         self.active = active
         self.oms = oms
@@ -86,6 +89,9 @@ class MarketRiskController:
         self.divergence_recovery_by_symbol = divergence_recovery_by_symbol
         self.venue_recovery_by_venue = venue_recovery_by_venue
         self.venue_freeze_recovery_updates = venue_freeze_recovery_updates
+        self._wall_time_fn = wall_time_fn
+        self._monotonic_fn = monotonic_fn
+        self._market_cache = data_cache if market_cache is None else market_cache
 
         freshness = risk_config.get("market_data_freshness", {})
         self.market_freshness_enabled = bool(freshness.get("enabled", True))
@@ -221,8 +227,8 @@ class MarketRiskController:
         orderbook = event.data
         symbol = getattr(orderbook, "symbol", "").upper()
         venue = self._current_venue()
-        now = time.time()
-        now_monotonic = time.perf_counter()
+        now = self._wall_time_fn()
+        now_monotonic = self._monotonic_fn()
         exchange_ts = float(getattr(orderbook, "exchange_timestamp", 0.0) or 0.0)
         received_ts = float(getattr(orderbook, "received_timestamp", 0.0) or 0.0)
         corrected_received_ts = float(
@@ -346,9 +352,9 @@ class MarketRiskController:
         if not self.market_freshness_enabled:
             self._publish_risk_control_heartbeat("risk_live_loop")
             return True
-        now = time.perf_counter() if now is None else float(now)
+        now = self._monotonic_fn() if now is None else float(now)
         if not math.isfinite(now):
-            now = time.perf_counter()
+            now = self._monotonic_fn()
         if now - self._last_freshness_poll_at < self.freshness_poll_interval_sec:
             self._publish_risk_control_heartbeat("risk_live_loop")
             return True
@@ -360,7 +366,7 @@ class MarketRiskController:
             return True
 
         for symbol in sorted(self._tracked_symbols()):
-            snapshot = data_cache.get_risk_snapshot(symbol, now=now)
+            snapshot = self._market_cache.get_risk_snapshot(symbol, now=now)
             reason = self._freshness_failure_reason(snapshot)
             if reason:
                 self.freshness_breach_by_symbol[symbol] += 1
@@ -392,13 +398,13 @@ class MarketRiskController:
         """Inspect startup market-data readiness without mutating risk state."""
         if not self.market_freshness_enabled:
             return {}
-        now = time.perf_counter() if now is None else float(now)
+        now = self._monotonic_fn() if now is None else float(now)
         if not math.isfinite(now):
-            now = time.perf_counter()
+            now = self._monotonic_fn()
         failures = {}
         for symbol in sorted(self._tracked_symbols()):
             reason = self._freshness_failure_reason(
-                data_cache.get_risk_snapshot(symbol, now=now)
+                self._market_cache.get_risk_snapshot(symbol, now=now)
             )
             if reason:
                 failures[symbol] = reason

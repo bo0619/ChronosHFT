@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import time
-
 from event.type import (
     EVENT_SYSTEM_HEALTH,
     Event,
@@ -31,6 +29,7 @@ class OMSLifecycleController(OMSComponent):
             "_wait_for_outbound_risk_sends",
             "account",
             "can_query_exchange",
+            "clock",
             "event_engine",
             "gateway",
             "guard_store",
@@ -127,8 +126,8 @@ class OMSLifecycleController(OMSComponent):
                 balances=balances,
                 maintenance_margin=account.get("totalMaintMargin"),
                 margin_balance=account.get("totalMarginBalance"),
-                margin_snapshot_time=time.time(),
-                margin_snapshot_monotonic=time.perf_counter(),
+                margin_snapshot_time=self.clock.wall_time(),
+                margin_snapshot_monotonic=self.clock.monotonic(),
             )
         except (TypeError, ValueError) as exc:
             logger.error(

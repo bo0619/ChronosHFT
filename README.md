@@ -64,6 +64,10 @@ flowchart LR
    - OMS 审计日志作为状态重建与合规验证的权威事实源；纸面分析数据库与看板指标均由其派生投影。
    - 实盘策略晋级受发布清单哈希、配置摘要、离线签名许可与结构依赖约束共同保护；生产代码保持单向无环依赖，禁止反向跨层调用。
 
+5. **目标部署画像（AWS `c7i.large`，2 vCPU / 4 GiB）**
+   - 主交易进程绑定 `Core 0`，隔离的 `DataRecorder`（`nice 10`，`flush_threshold=2000`）与独立风控 Sidecar 共享 `Core 1`；`main.py` / `launcher.py` / 子进程均强制单线程 BLAS/OpenMP 与 `MALLOC_ARENA_MAX=2`，避免非 `systemd` 启动时抢核。
+   - 看板默认禁用浏览器自动拉起并将快照发布节流至 1 Hz，`OMSBackgroundTaskExecutor` 采用条件变量等待（零空闲轮询，默认 4 worker），管理心跳写盘降频至 1.25s。
+
 ---
 
 ## 文档索引

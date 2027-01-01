@@ -1,5 +1,9 @@
 """Child-process isolation, exchange initialization, and runtime handoff."""
 
+from infrastructure.interpreter_tuning import (
+    apply_cpu_affinity,
+    configure_single_thread_blas,
+)
 from risk.sidecar_protocol import SidecarProtocol
 
 
@@ -30,6 +34,10 @@ class SidecarProcessBootstrap:
             SidecarProtocol.validate_runtime_state_contract(settings)
             handshake_complete = True
             isolate_console_interrupts()
+            configure_single_thread_blas()
+            cpu_affinity = settings.get("cpu_affinity")
+            if cpu_affinity:
+                apply_cpu_affinity(cpu_affinity)
             api_key = str(settings.get("api_key", "") or "")
             api_secret = str(settings.get("api_secret", "") or "")
             if not api_key or not api_secret:

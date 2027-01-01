@@ -89,17 +89,20 @@ class PaperMatchingPort:
 class PaperMatchingEngine:
     """Select simulated fills without owning balances or event publication."""
 
-    __slots__ = ("_policy", "_port", "_state")
+    __slots__ = ("_monotonic_fn", "_policy", "_port", "_state")
 
     def __init__(
         self,
         state: PaperVenueState,
         port: PaperMatchingPort,
         policy: PaperMatchingPolicy,
+        *,
+        monotonic_fn: Callable[[], float] = time.perf_counter,
     ):
         self._state = state
         self._port = port
         self._policy = policy
+        self._monotonic_fn = monotonic_fn
 
     @property
     def state(self) -> PaperVenueState:
@@ -272,7 +275,7 @@ class PaperMatchingEngine:
                         max(
                             0.0,
                             (
-                                time.perf_counter()
+                                self._monotonic_fn()
                                 - float(trade.received_monotonic)
                             )
                             * 1000.0,

@@ -102,9 +102,10 @@ _ALLOWED_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
 class Order:
     """Stateful OMS order with explicit transition rules."""
 
-    def __init__(self, client_oid: str, intent: OrderIntent):
+    def __init__(self, client_oid: str, intent: OrderIntent, *, clock=None):
         self.client_oid = client_oid
         self.intent = intent
+        self._clock = clock
 
         self.exchange_oid = ""
         self.status = OrderStatus.CREATED
@@ -113,10 +114,10 @@ class Order:
         self.avg_price = 0.0
         self.cumulative_cost = 0.0
 
-        now = time.time()
+        now = self._wall_time()
         self.created_at = now
         self.updated_at = now
-        self.created_monotonic = time.perf_counter()
+        self.created_monotonic = self._monotonic()
         self.updated_monotonic = self.created_monotonic
         self.recovered_from_journal = False
 
@@ -124,6 +125,16 @@ class Order:
         self.last_update_seq = 0
         self.last_exchange_status = ""
         self.last_exchange_update_time = 0.0
+
+    def _wall_time(self) -> float:
+        if self._clock is not None:
+            return float(self._clock.wall_time())
+        return time.time()
+
+    def _monotonic(self) -> float:
+        if self._clock is not None:
+            return float(self._clock.monotonic())
+        return time.perf_counter()
 
     def is_active(self):
         return self.status in {
@@ -198,7 +209,7 @@ class Order:
         }
 
     @classmethod
-    def from_record(cls, payload: dict):
+    def from_record(cls, payload: dict, *, clock=None):
         if not isinstance(payload, dict):
             raise ValueError("Order snapshot must be an object")
         intent_payload = payload.get("intent", {})
@@ -229,13 +240,13 @@ class Order:
                 "calibration_reference_mid"
             ),
         )
-        order = cls(payload.get("client_oid", ""), intent)
+        order = cls(payload.get("client_oid", ""), intent, clock=clock)
         order.exchange_oid = payload.get("exchange_oid", "")
         order.status = OrderStatus(payload.get("status", OrderStatus.CREATED.value))
         order.filled_volume = float(payload.get("filled_volume", 0.0))
         order.avg_price = float(payload.get("avg_price", 0.0))
         order.cumulative_cost = float(payload.get("cumulative_cost", 0.0))
-        order.created_at = float(payload.get("created_at", time.time()))
+        order.created_at = float(payload.get("created_at", order._wall_time()))
         order.updated_at = float(payload.get("updated_at", order.created_at))
         order.error_msg = payload.get("error_msg", "")
         order.last_update_seq = int(payload.get("last_update_seq", 0))
@@ -341,8 +352,8 @@ class Order:
                 )
         if seq:
             self.last_update_seq = max(self.last_update_seq, seq)
-        self.updated_at = update_time if update_time else time.time()
-        self.updated_monotonic = time.perf_counter()
+        self.updated_at = update_time if update_time else self._wall_time()
+        self.updated_monotonic = self._monotonic()
 
     def mark_submitting(self):
         self._transition(OrderStatus.SUBMITTING)

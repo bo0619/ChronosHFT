@@ -42,6 +42,7 @@ class OMSCancellationManager(OMSComponent):
             "_submit_settlement_inflight_oids",
             "_wait_for_outbound_order_sends",
             "can_cancel_orders",
+            "clock",
             "config",
             "freeze_symbol",
             "gateway",
@@ -171,6 +172,7 @@ class OMSCancellationManager(OMSComponent):
                     budget_rejection,
                 ) = self._outbound_budget.reserve_token(
                     self.OUTBOUND_CANCEL,
+                    now=self.clock.monotonic(),
                 )
                 if budget_rejection:
                     scheduled = self._schedule_cancel_order_retry(client_oid)
@@ -318,7 +320,7 @@ class OMSCancellationManager(OMSComponent):
                     except ValueError:
                         order.note_exchange_update(
                             exchange_status="CANCEL_UNKNOWN",
-                            update_time=time.time(),
+                            update_time=self.clock.wall_time(),
                         )
                     self._record_order_snapshot(
                         order,
@@ -381,6 +383,7 @@ class OMSCancellationManager(OMSComponent):
                 budget_rejection,
             ) = self._outbound_budget.reserve_token(
                 self.OUTBOUND_CANCEL,
+                now=self.clock.monotonic(),
             )
         if budget_rejection:
             logger.error(

@@ -163,7 +163,7 @@ class GLFTMarketExecutionTests(unittest.TestCase):
             },
         )
         calibrator = SimpleNamespace(
-            on_orderbook=lambda _ob: None,
+            on_orderbook=lambda _ob, **_kwargs: None,
             sigma_bps=2.5,
             A=1.2,
             k=1.1,

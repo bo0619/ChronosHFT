@@ -374,15 +374,15 @@ class OMSBackgroundTaskExecutor:
     def _worker_loop(self, lane: str) -> None:
         work_queue = self._queues[lane]
         while True:
-            try:
-                task = work_queue.get(timeout=0.1)
-            except queue.Empty:
-                with self._condition:
-                    if self._closing and work_queue.empty():
-                        return
-                continue
-
             with self._condition:
+                while work_queue.empty() and not self._closing:
+                    self._condition.wait()
+                try:
+                    task = work_queue.get_nowait()
+                except queue.Empty:
+                    if self._closing:
+                        return
+                    continue
                 self._condition.notify_all()
             try:
                 current_task = task
@@ -440,7 +440,7 @@ class OMSBackgroundTaskExecutor:
         while True:
             with self._condition:
                 while not scheduled and not self._closing:
-                    self._condition.wait(timeout=0.1)
+                    self._condition.wait()
                 if self._closing:
                     self._cancel_scheduled_lane_locked(lane)
                     return

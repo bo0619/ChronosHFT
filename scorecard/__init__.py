@@ -1,0 +1,71 @@
+"""Unified 4-dimension trading desk scorecard package."""
+
+from .calibration import (
+    CALIBRATION_SCHEMA,
+    CalibrationReport,
+    CalibrationThresholds,
+    DiagnosticFinding,
+    calibrate_scorecards,
+    format_calibration_text,
+    load_scorecard_json,
+)
+from .loaders import (
+    from_oms_journal,
+    from_paper_database,
+    from_replay_json,
+    from_replay_result,
+    load_hdf5_mid_series,
+    load_latency_csv,
+)
+from .metrics import (
+    build_scorecard,
+    compute_fill_rate_dimension,
+    compute_latency_dimension,
+    compute_markout_dimension,
+    compute_pnl_attribution_dimension,
+    format_scorecard_text,
+)
+from .models import (
+    DEFAULT_ATTRIBUTION_HORIZON_MS,
+    DEFAULT_MARKOUT_HORIZONS_MS,
+    SCORECARD_SCHEMA,
+    DeskScorecard,
+    FundingEvent,
+    LatencySample,
+    NormalizedFill,
+    NormalizedOrder,
+    ScorecardConfig,
+    ScorecardDataset,
+)
+
+__all__ = [
+    "CALIBRATION_SCHEMA",
+    "DEFAULT_ATTRIBUTION_HORIZON_MS",
+    "DEFAULT_MARKOUT_HORIZONS_MS",
+    "SCORECARD_SCHEMA",
+    "CalibrationReport",
+    "CalibrationThresholds",
+    "DeskScorecard",
+    "DiagnosticFinding",
+    "FundingEvent",
+    "LatencySample",
+    "NormalizedFill",
+    "NormalizedOrder",
+    "ScorecardConfig",
+    "ScorecardDataset",
+    "build_scorecard",
+    "calibrate_scorecards",
+    "compute_fill_rate_dimension",
+    "compute_latency_dimension",
+    "compute_markout_dimension",
+    "compute_pnl_attribution_dimension",
+    "format_calibration_text",
+    "format_scorecard_text",
+    "from_oms_journal",
+    "from_paper_database",
+    "from_replay_json",
+    "from_replay_result",
+    "load_hdf5_mid_series",
+    "load_latency_csv",
+    "load_scorecard_json",
+]

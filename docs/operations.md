@@ -28,10 +28,12 @@ does not retry the non-recoverable startup exit code `2`. A normal
 cancel orders, persist state, and stop the independent supervisor before the
 service timeout. The unit also pins OpenBLAS, OpenMP, MKL, and NumExpr to one
 thread each; the strategy's small covariance matrices do not benefit from
-oversubscribing both `t3.medium` vCPUs. glibc is limited to two malloc arenas to
-reduce long-lived per-thread heap fragmentation, and Python's fatal-signal
-handler emits all thread stacks to journald before a watchdog `SIGABRT`. The
-complete service cgroup is capped at
+oversubscribing both `c7i.large` vCPUs. `main.py` (via
+`infrastructure/blas_guard.py`), `launcher.py`, and child workers apply the same
+single-thread defaults when started outside `systemd`. glibc is limited to two
+malloc arenas to reduce long-lived per-thread heap fragmentation, and Python's
+fatal-signal handler emits all thread stacks to journald before a watchdog
+`SIGABRT`. The complete service cgroup is capped at
 128 tasks, enters memory pressure at 2,800 MiB, and cannot exceed 3,200 MiB;
 service swap and core dumps are disabled. The in-process 2.5 GiB
 sustained-RSS guard should
@@ -55,9 +57,13 @@ The runtime uses production Binance public market data but all balances,
 orders, and fills remain local simulations. The SSH session and EC2 web console
 may be closed after the service is active.
 
-The tracked AWS Paper profile is intentionally sized for a `t3.medium` (2 vCPU /
+The tracked AWS Paper profile is intentionally sized for a `c7i.large` (2 vCPU /
 4 GiB) and a
-10,000 USDT simulated account. It subscribes one symbol (`KORUUSDT` today),
+10,000 USDT simulated account. On Linux, the main trading process pins itself
+to `Core 0` (`system.resource_monitor.main_cpu_affinity: [0]`) after spawning
+child processes, while `DataRecorder` (`process_niceness: 10`,
+`flush_threshold: 2000`, `cpu_affinity: [1]`) and `IndependentRiskSupervisor`
+(`cpu_affinity: [1]`) share `Core 1`. It subscribes one symbol (`KORUUSDT` today),
 matching the one concurrent-symbol slot derived from capital scaling. A broader symbol universe
 requires correlation-aware capital allocation and coordinated risk changes;
 adding symbols alone causes the OMS to reject repeated quote attempts at the

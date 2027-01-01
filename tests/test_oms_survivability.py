@@ -3215,12 +3215,17 @@ class OMSSurvivabilityTests(unittest.TestCase):
                 "Concurrent Symbol Limit: active=2>=2 target=SOLUSDT",
                 "Concurrent Symbol Limit: active=2>=2 target=XAUUSDT",
             ]
-            with patch(
-                "oms.order_submission.time.monotonic",
-                side_effect=[100.0, 101.0, 106.0],
-            ), patch("oms.order_submission.logger.warning") as warning:
-                for reason in reasons:
-                    component._log_risk_rejection(reason)
+            monotonic_values = iter([100.0, 101.0, 106.0])
+            original_clock = oms.clock
+            oms.clock = types.SimpleNamespace(
+                monotonic=lambda: next(monotonic_values),
+            )
+            try:
+                with patch("oms.order_submission.logger.warning") as warning:
+                    for reason in reasons:
+                        component._log_risk_rejection(reason)
+            finally:
+                oms.clock = original_clock
 
             self.assertEqual(warning.call_count, 2)
             self.assertIn(reasons[0], warning.call_args_list[0].args[0])

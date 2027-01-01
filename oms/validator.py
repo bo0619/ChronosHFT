@@ -1,4 +1,4 @@
-﻿import math
+import math
 import threading
 from collections import deque
 
@@ -91,7 +91,10 @@ class OrderValidator:
         if not intent.reduce_only and notional > self.max_order_notional:
             return False, f"notional_exceeded:{notional:.2f}>{self.max_order_notional:.2f}"
 
-        snapshot = self.market_cache.get_risk_snapshot(intent.symbol)
+        snapshot = self.market_cache.get_risk_snapshot(
+            intent.symbol,
+            now=self.clock.monotonic(),
+        )
         if self.freshness_enabled and not intent.reduce_only:
             freshness_error = self._validate_market_data_freshness(snapshot)
             if freshness_error:

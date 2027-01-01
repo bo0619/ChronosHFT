@@ -435,12 +435,11 @@ class RuntimeApplication:
                 close_timeout_sec=data_config.get("close_timeout_sec", 30.0),
                 min_free_bytes=data_config.get("min_free_bytes", 0),
                 process_niceness=data_config.get("process_niceness", 0),
+                cpu_affinity=data_config.get("cpu_affinity"),
             )
         self._own("data_recorder", data_recorder)
 
-        resource_config = (
-            config.get("system", {}).get("resource_monitor", {}) or {}
-        )
+        resource_config = config.get("system", {}).get("resource_monitor", {}) or {}
         if not isinstance(resource_config, dict):
             raise ValueError("system.resource_monitor must be an object")
         self._own(

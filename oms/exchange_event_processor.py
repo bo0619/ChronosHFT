@@ -19,6 +19,7 @@ from event.type import (
 from infrastructure.logger import logger
 
 from .component import OMSComponent
+from .execution_identity import remember_execution_id
 from .journal import JournalCorruptionError, JournalError
 from .order import Order
 
@@ -29,6 +30,7 @@ class OMSExchangeEventProcessor(OMSComponent):
     OWNER_READS = frozenset(
         {
             "CASH_FLOW_DIRTY_REASONS",
+            "EXECUTION_ID_MAX",
             "_account_state_event_time",
             "_audit",
             "_emit_order_update",
@@ -52,12 +54,14 @@ class OMSExchangeEventProcessor(OMSComponent):
             "_sync_capability_mode",
             "_write_tombstone",
             "account",
+            "clock",
             "config",
             "event_engine",
             "event_log",
             "event_log_evictions",
             "event_log_max",
             "exchange_id_map",
+            "execution_id_queue",
             "execution_ids",
             "exposure",
             "lifecycle_store",
@@ -908,7 +912,14 @@ class OMSExchangeEventProcessor(OMSComponent):
                             side=order.intent.side.value,
                             price=update.filled_price,
                             volume=delta,
-                            datetime=datetime.now(timezone.utc),
+                            datetime=datetime.fromtimestamp(
+                                (
+                                    update.update_time
+                                    if update.update_time
+                                    else self.clock.wall_time()
+                                ),
+                                tz=timezone.utc,
+                            ),
                         )
                         self.event_engine.put(Event(EVENT_TRADE_UPDATE, trade_data))
                     else:
@@ -965,7 +976,12 @@ class OMSExchangeEventProcessor(OMSComponent):
             raise JournalCorruptionError(
                 f"Execution record without execution_id for {order.client_oid}"
             )
-        self.execution_ids.add(execution_id)
+        remember_execution_id(
+            self.execution_ids,
+            self.execution_id_queue,
+            execution_id,
+            max_size=self.EXECUTION_ID_MAX,
+        )
 
         exchange_oid = str(payload.get("exchange_oid", "") or "")
         if exchange_oid:

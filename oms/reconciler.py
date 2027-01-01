@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 
 from event.type import LifecycleState
 from infrastructure.logger import logger
@@ -108,7 +107,7 @@ class OMSReconciler(OMSComponent):
             ),
             audit=lambda event, **fields: self._audit(event, **fields),
             now_ms=self.clock.now_ms,
-            sleep=lambda delay: time.sleep(delay),
+            sleep=self.clock.sleep,
         )
 
     def _normalize_remote_account(
@@ -340,7 +339,7 @@ class OMSReconciler(OMSComponent):
             if self.lifecycle_store.state != LifecycleState.FROZEN:
                 return False
 
-            now = time.perf_counter()
+            now = self.clock.monotonic()
             if (
                 self.last_reconcile_failure_ts
                 and now - self.last_reconcile_failure_ts
@@ -434,7 +433,7 @@ class OMSReconciler(OMSComponent):
                 or self.lifecycle_store.state == LifecycleState.HALTED
             ):
                 return False
-            now = time.perf_counter()
+            now = self.clock.monotonic()
             if delay_sec is None:
                 cooldown_remaining = 0.0
                 if self.last_reconcile_failure_ts:
@@ -586,7 +585,7 @@ class OMSReconciler(OMSComponent):
                 or not self._refresh_missing_local_order_terminals(remote_orders)
             ):
                 self.consecutive_reconcile_api_failures += 1
-                self.last_reconcile_failure_ts = time.perf_counter()
+                self.last_reconcile_failure_ts = self.clock.monotonic()
                 attempt = self.consecutive_reconcile_api_failures
                 self._audit(
                     "reconcile_api_unreachable",

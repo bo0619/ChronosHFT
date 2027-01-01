@@ -250,6 +250,9 @@ class OMS:
         clock=None,
         market_cache=None,
         reference_data=None,
+        start_order_monitor_thread: bool = True,
+        client_oid_factory=None,
+        enable_trade_tail_verification: bool = True,
     ):
         self.__dict__["_component_state"] = OMSStateRegistry(
             self._component_state_field_owners
@@ -261,6 +264,9 @@ class OMS:
             clock=clock,
             market_cache=market_cache,
             reference_data=reference_data,
+            start_order_monitor_thread=start_order_monitor_thread,
+            client_oid_factory=client_oid_factory,
+            enable_trade_tail_verification=enable_trade_tail_verification,
         )
 
     def _component_context_for(

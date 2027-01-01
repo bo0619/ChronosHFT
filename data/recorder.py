@@ -19,6 +19,11 @@ from event.type import (
     Event,
     OrderBook,
 )
+from infrastructure.interpreter_tuning import (
+    apply_cpu_affinity,
+    configure_single_thread_blas,
+    normalize_cpu_affinity,
+)
 from infrastructure.logger import logger
 
 _ROW = "ROW"
@@ -136,7 +141,9 @@ def _recorder_writer_main(
     flush_threshold: int,
     min_free_bytes: int = 0,
     process_niceness: int = 0,
+    cpu_affinity: tuple[int, ...] = (),
 ) -> None:
+    configure_single_thread_blas()
     try:
         _isolate_recorder_console_interrupts()
     except BaseException as exc:
@@ -150,18 +157,36 @@ def _recorder_writer_main(
             },
         )
         raise
-    if process_niceness > 0:
-        applied_niceness, niceness_reason = _apply_process_niceness(
-            process_niceness
-        )
+    if process_niceness > 0 or cpu_affinity:
+        applied_niceness = None
+        niceness_reason = "disabled"
+        if process_niceness > 0:
+            applied_niceness, niceness_reason = _apply_process_niceness(
+                process_niceness
+            )
+        applied_affinity = None
+        affinity_reason = "disabled"
+        if cpu_affinity:
+            applied_affinity, affinity_reason = apply_cpu_affinity(
+                cpu_affinity
+            )
+        niceness_ok = process_niceness <= 0 or applied_niceness is not None
+        affinity_ok = not cpu_affinity or applied_affinity is not None
         _put_writer_status(
             status_queue,
             {
                 "type": "startup",
-                "ok": applied_niceness is not None,
+                "ok": bool(niceness_ok and affinity_ok),
                 "requested_process_niceness": process_niceness,
                 "applied_process_niceness": applied_niceness,
                 "reason": niceness_reason,
+                "requested_cpu_affinity": list(cpu_affinity),
+                "applied_cpu_affinity": (
+                    list(applied_affinity)
+                    if applied_affinity is not None
+                    else None
+                ),
+                "cpu_affinity_reason": affinity_reason,
             },
         )
     os.makedirs(save_path, exist_ok=True)
@@ -263,6 +288,7 @@ class DataRecorder:
         close_timeout_sec: float = 30.0,
         min_free_bytes: int = 0,
         process_niceness: int = 0,
+        cpu_affinity=None,
         multiprocessing_context=None,
     ):
         self.engine = engine
@@ -301,6 +327,7 @@ class DataRecorder:
             or process_niceness > 19
         ):
             raise ValueError("process_niceness must be an integer from 0 to 19")
+        normalized_cpu_affinity = normalize_cpu_affinity(cpu_affinity)
         try:
             parsed_close_timeout = float(close_timeout_sec)
         except (TypeError, ValueError) as exc:
@@ -312,6 +339,7 @@ class DataRecorder:
         self.close_timeout_sec = parsed_close_timeout
         self.min_free_bytes = min_free_bytes
         self.process_niceness = process_niceness
+        self.cpu_affinity = normalized_cpu_affinity
         self._symbol_set = frozenset(self.symbols)
         self._lock = threading.RLock()
         self._healthy = True
@@ -345,6 +373,7 @@ class DataRecorder:
                 self.flush_threshold,
                 self.min_free_bytes,
                 self.process_niceness,
+                self.cpu_affinity,
             ),
             name="ChronosDataRecorder",
             daemon=True,
@@ -363,7 +392,8 @@ class DataRecorder:
             "[DataRecorder] Isolated HDF5 writer started "
             f"pid={self._writer_process.pid} symbols={len(self.symbols)} "
             f"queue_capacity={self.queue_capacity} "
-            f"process_niceness={self.process_niceness}"
+            f"process_niceness={self.process_niceness} "
+            f"cpu_affinity={list(self.cpu_affinity)}"
         )
 
     def on_orderbook(self, event: Event):
@@ -541,6 +571,7 @@ class DataRecorder:
                 "flush_threshold": self.flush_threshold,
                 "min_free_bytes": self.min_free_bytes,
                 "process_niceness": self.process_niceness,
+                "cpu_affinity": list(self.cpu_affinity),
                 "pending_flush_requests": len(
                     self._pending_flush_requests
                 ),

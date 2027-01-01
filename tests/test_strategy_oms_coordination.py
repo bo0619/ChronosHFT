@@ -376,7 +376,7 @@ class StrategyMonotonicTimingTests(unittest.TestCase):
             self.assertCountEqual(oms.cancelled, ["passive-1", "passive-2"])
 
         calibrator = SimpleNamespace(
-            on_orderbook=lambda _ob: None,
+            on_orderbook=lambda _ob, **_kwargs: None,
             sigma_bps=2.5,
             A=1.2,
             k=1.1,
@@ -1583,7 +1583,7 @@ class StrategyOmsCoordinationTests(unittest.TestCase):
             oms.exposure.net_positions["KORUUSDT"] = position
             oms.exposure.strategy_net_positions[(strategy.name, "KORUUSDT")] = position
         calibrator = SimpleNamespace(
-            on_orderbook=lambda _ob: None,
+            on_orderbook=lambda _ob, **_kwargs: None,
             sigma_bps=sigma_bps,
             A=1.2,
             k=1.1,
@@ -1729,7 +1729,7 @@ class StrategyOmsCoordinationTests(unittest.TestCase):
         )
         strategy.cooldown_ms = 0
         calibrator = SimpleNamespace(
-            on_orderbook=lambda _ob: None,
+            on_orderbook=lambda _ob, **_kwargs: None,
             sigma_bps=2.5,
             A=1.2,
             k=1.1,

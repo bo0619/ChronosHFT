@@ -201,7 +201,7 @@ class OMSOutboundGate(OMSComponent):
     ) -> bool:
         symbol = str(symbol or "").upper()
         timeout_sec = self.outbound_gate_drain_timeout_sec
-        deadline = time.perf_counter() + timeout_sec
+        deadline = None
         while True:
             with self._outbound_gate_condition:
                 inflight = (
@@ -219,6 +219,8 @@ class OMSOutboundGate(OMSComponent):
                 )
             if inflight <= 0 and settling <= 0:
                 return True
+            if deadline is None:
+                deadline = time.perf_counter() + timeout_sec
             remaining = deadline - time.perf_counter()
             if remaining <= 0.0:
                 break
@@ -251,7 +253,7 @@ class OMSOutboundGate(OMSComponent):
 
     def _wait_for_outbound_order_sends(self, context: str) -> bool:
         timeout_sec = self.outbound_gate_drain_timeout_sec
-        deadline = time.perf_counter() + timeout_sec
+        deadline = None
         while True:
             with self._outbound_gate_condition:
                 inflight = self._outbound_order_sends_inflight
@@ -259,6 +261,8 @@ class OMSOutboundGate(OMSComponent):
                 settling = self._submit_settlement_count_locked()
             if inflight <= 0 and settling <= 0:
                 return True
+            if deadline is None:
+                deadline = time.perf_counter() + timeout_sec
             remaining = deadline - time.perf_counter()
             if remaining <= 0.0:
                 break

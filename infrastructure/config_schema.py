@@ -148,6 +148,12 @@ SYMBOL_KEYED_RATE = MappingSpec(
     values=PROBABILITY,
     key_pattern=r"^[A-Z0-9]{5,30}$",
 )
+CPU_AFFINITY = ArraySpec(
+    items=_integer(0, 1024),
+    min_items=0,
+    max_items=64,
+    unique=True,
+)
 
 
 _PAPER_INTENSITY_FIELDS = {
@@ -626,7 +632,9 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                         "close_timeout_sec": POSITIVE,
                         "min_free_bytes": NONNEGATIVE_INT,
                         "process_niceness": _integer(-20, 19),
-                    }
+                        "cpu_affinity": CPU_AFFINITY,
+                    },
+                    optional=("cpu_affinity",),
                 ),
             }
         )
@@ -678,7 +686,18 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                         "journal_min_free_bytes": NONNEGATIVE_INT,
                         "journal_space_check_interval_sec": POSITIVE,
                         "tombstone_max": NONNEGATIVE_INT,
-                    }
+                        "background_tasks": _optional_object(
+                            {
+                                "max_workers": _integer(2, 32),
+                                "safety_workers": _integer(1, 16),
+                                "queue_capacity": POSITIVE_INT,
+                                "safety_queue_capacity": POSITIVE_INT,
+                                "max_pending_tasks": POSITIVE_INT,
+                                "max_pending_reconcile_requests": _integer(8, 4096),
+                            }
+                        ),
+                    },
+                    optional=("background_tasks",),
                 )
             }
         )
@@ -777,7 +796,9 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                                 "account_scope_id": NONEMPTY_TEXT,
                                 "state_genesis_id": NONEMPTY_TEXT,
                                 "cash_flow_deployment_start_ms": POSITIVE_INT,
-                            }
+                                "cpu_affinity": CPU_AFFINITY,
+                            },
+                            optional=("cpu_affinity",),
                         )
                     }
                 )
@@ -946,12 +967,110 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                                                 "min_oos_r2",
                                             ),
                                         ),
+                                        "alpha_maker": _object(
+                                            {
+                                                "enabled": BOOL,
+                                                "flat_when_neutral": BOOL,
+                                                "entry_alpha_bps": NONNEGATIVE,
+                                                "improve_alpha_bps": NONNEGATIVE,
+                                                "cancel_adverse_alpha_bps": NONNEGATIVE,
+                                                "min_maker_edge_bps": NONNEGATIVE,
+                                                "improve_touch_ticks": NONNEGATIVE_INT,
+                                                "unwind_step_back_ticks": NONNEGATIVE_INT,
+                                                "target_inventory_lots_per_bps": NONNEGATIVE,
+                                                "max_target_inventory_ratio": _number(0.0, 1.0),
+                                                "inventory_unwind_deadband_lots": NONNEGATIVE,
+                                                "min_requote_interval_ms": NONNEGATIVE,
+                                                "neutral_skew_bps_per_lot": NONNEGATIVE,
+                                                "signal": _object(
+                                                    {
+                                                        "ofi_fast_half_life_s": POSITIVE,
+                                                        "ofi_slow_half_life_s": POSITIVE,
+                                                        "tfi_fast_half_life_s": POSITIVE,
+                                                        "tfi_slow_half_life_s": POSITIVE,
+                                                        "depletion_half_life_s": POSITIVE,
+                                                        "momentum_half_life_s": POSITIVE,
+                                                        "level_decay": NONNEGATIVE,
+                                                        "levels": POSITIVE_INT,
+                                                        "microprice_weight": NONNEGATIVE,
+                                                        "ofi_fast_bps": NONNEGATIVE,
+                                                        "ofi_slow_bps": NONNEGATIVE,
+                                                        "tfi_fast_bps": NONNEGATIVE,
+                                                        "tfi_slow_bps": NONNEGATIVE,
+                                                        "depletion_bps": NONNEGATIVE,
+                                                        "max_alpha_bps": NONNEGATIVE,
+                                                        "use_prior": BOOL,
+                                                        "use_online_rls": BOOL,
+                                                        "learned_blend_weight": _number(0.0, 1.0),
+                                                        "prediction_horizon_s": POSITIVE,
+                                                        "rls_sample_interval_s": POSITIVE,
+                                                        "rls_forgetting_factor": _number(
+                                                            0.0,
+                                                            1.0,
+                                                            exclusive_minimum=True,
+                                                        ),
+                                                        "rls_ridge_lambda": POSITIVE,
+                                                        "oos_half_life": POSITIVE,
+                                                        "min_oos_samples": POSITIVE_INT,
+                                                        "min_oos_r2": _number(
+                                                            -1.0,
+                                                            1.0,
+                                                            exclusive_minimum=True,
+                                                            exclusive_maximum=True,
+                                                        ),
+                                                    },
+                                                    optional=(
+                                                        "ofi_fast_half_life_s",
+                                                        "ofi_slow_half_life_s",
+                                                        "tfi_fast_half_life_s",
+                                                        "tfi_slow_half_life_s",
+                                                        "depletion_half_life_s",
+                                                        "momentum_half_life_s",
+                                                        "level_decay",
+                                                        "levels",
+                                                        "microprice_weight",
+                                                        "ofi_fast_bps",
+                                                        "ofi_slow_bps",
+                                                        "tfi_fast_bps",
+                                                        "tfi_slow_bps",
+                                                        "depletion_bps",
+                                                        "max_alpha_bps",
+                                                        "use_prior",
+                                                        "use_online_rls",
+                                                        "learned_blend_weight",
+                                                        "prediction_horizon_s",
+                                                        "rls_sample_interval_s",
+                                                        "rls_forgetting_factor",
+                                                        "rls_ridge_lambda",
+                                                        "oos_half_life",
+                                                        "min_oos_samples",
+                                                        "min_oos_r2",
+                                                    ),
+                                                ),
+                                            },
+                                            optional=(
+                                                "flat_when_neutral",
+                                                "entry_alpha_bps",
+                                                "improve_alpha_bps",
+                                                "cancel_adverse_alpha_bps",
+                                                "min_maker_edge_bps",
+                                                "improve_touch_ticks",
+                                                "unwind_step_back_ticks",
+                                                "target_inventory_lots_per_bps",
+                                                "max_target_inventory_ratio",
+                                                "inventory_unwind_deadband_lots",
+                                                "min_requote_interval_ms",
+                                                "neutral_skew_bps_per_lot",
+                                                "signal",
+                                            ),
+                                        ),
                                     },
                                     optional=(
                                         "short_fv_weight",
                                         "long_pos_weight",
                                         "gate",
                                         "predictor",
+                                        "alpha_maker",
                                     ),
                                 ),
                                 "target_inventory_notional_usdt": NONNEGATIVE,
@@ -1161,6 +1280,7 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                                 "port": _integer(1, 65535),
                                 "open_browser": BOOL,
                                 "refresh_interval_ms": POSITIVE_INT,
+                                "publish_interval_sec": POSITIVE,
                                 "max_request_threads": POSITIVE_INT,
                                 "request_timeout_sec": POSITIVE,
                                 "history_limit": POSITIVE_INT,
@@ -1169,7 +1289,8 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                                 "logs_limit": POSITIVE_INT,
                                 "telemetry_mailbox_capacity": _integer(1, 1),
                                 "telemetry_stop_timeout_sec": POSITIVE,
-                            }
+                            },
+                            optional=("publish_interval_sec",),
                         )
                     }
                 )
@@ -1334,7 +1455,9 @@ FRAGMENT_SCHEMAS: dict[str, dict[int, ObjectSpec]] = {
                                 "history_samples": POSITIVE_INT,
                                 "require_available_on_linux": BOOL,
                                 "require_complete_process_tree_on_linux": BOOL,
-                            }
+                                "main_cpu_affinity": CPU_AFFINITY,
+                            },
+                            optional=("main_cpu_affinity",),
                         )
                     }
                 )
@@ -1956,6 +2079,16 @@ def validate_composed_config(config: Mapping[str, object]) -> None:
         violations.append(
             "oms.journal_max_frame_bytes must not exceed "
             "journal_segment_max_bytes"
+        )
+    background_tasks = _mapping(oms.get("background_tasks"))
+    if (
+        background_tasks
+        and "max_workers" in background_tasks
+        and "safety_workers" in background_tasks
+        and background_tasks["safety_workers"] >= background_tasks["max_workers"]
+    ):
+        violations.append(
+            "oms.background_tasks.safety_workers must be less than max_workers"
         )
 
     for model_name in ("glft",):

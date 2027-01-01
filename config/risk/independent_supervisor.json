@@ -8,7 +8,8 @@
       "state_store_root": "storage/risk/accounts/paper-disabled",
       "account_scope_id": "paper-local-simulator",
       "state_genesis_id": "paper-local-disabled-v1",
-      "cash_flow_deployment_start_ms": 1
+      "cash_flow_deployment_start_ms": 1,
+      "cpu_affinity": [1]
     }
   }
 }

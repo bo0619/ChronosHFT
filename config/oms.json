@@ -28,6 +28,10 @@
     "journal_max_frame_bytes": 67108864,
     "journal_min_free_bytes": 536870912,
     "journal_space_check_interval_sec": 1.0,
-    "tombstone_max": 2000
+    "tombstone_max": 2000,
+    "background_tasks": {
+      "max_workers": 4,
+      "safety_workers": 2
+    }
   }
 }

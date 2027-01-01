@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import threading
 import time
+import uuid
 from collections import deque
 
 from data.cache import data_cache
@@ -51,9 +52,11 @@ class OMSInitializer(OMSComponent):
 
     OWNER_WRITES = frozenset(
         {
+            "EXECUTION_ID_MAX",
             "TOMBSTONE_MAX",
             "_account_state_event_time",
             "_background_tasks",
+            "_client_oid_factory",
             "_deferred_cancel_all_symbols",
             "_deferred_cancel_oids",
             "_exchange_account_event_time",
@@ -131,6 +134,7 @@ class OMSInitializer(OMSComponent):
             "exchange_event_processor",
             "exchange_id_map",
             "exchange_self_trade_prevention_mode",
+            "execution_id_queue",
             "execution_ids",
             "exposure",
             "external_cash_flow_assets",
@@ -235,6 +239,7 @@ class OMSInitializer(OMSComponent):
             "trade_tail_expected_ids",
             "trade_tail_verification_attempts",
             "trade_tail_verification_delay_sec",
+            "trade_tail_verification_enabled",
             "trade_tail_verification_inflight",
             "trade_tail_verification_retry_sec",
             "unknown_order_min_not_found",
@@ -280,6 +285,9 @@ class OMSInitializer(OMSComponent):
         clock=None,
         market_cache=None,
         reference_data=None,
+        start_order_monitor_thread: bool = True,
+        client_oid_factory=None,
+        enable_trade_tail_verification: bool = True,
     ) -> None:
         self.event_engine = event_engine
         self.gateway = gateway
@@ -293,12 +301,24 @@ class OMSInitializer(OMSComponent):
         )
         self.market_cache = market_cache or data_cache
         self.reference_data = reference_data or ref_data_manager
+        self._client_oid_factory = (
+            client_oid_factory
+            if callable(client_oid_factory)
+            else (lambda: str(uuid.uuid4()))
+        )
+        self.trade_tail_verification_enabled = bool(
+            enable_trade_tail_verification
+        )
         oms_cfg = config.get("oms", {})
 
         target_position_mode = self._configure_order_controls(config, oms_cfg)
         self._initialize_shared_state(config)
         self._configure_account_and_risk(config, oms_cfg, target_position_mode)
-        self._initialize_components(event_engine, config)
+        self._initialize_components(
+            event_engine,
+            config,
+            start_order_monitor_thread=start_order_monitor_thread,
+        )
         self._configure_recovery_and_outbound(config, oms_cfg)
         self._initialize_paper_trade_database(config)
         try:
@@ -745,6 +765,8 @@ class OMSInitializer(OMSComponent):
         self,
         event_engine,
         config,
+        *,
+        start_order_monitor_thread: bool = True,
     ) -> None:
         self.validator = OrderValidator(
             config,
@@ -764,6 +786,8 @@ class OMSInitializer(OMSComponent):
         self.order_monitor = OrderManager(
             dirty_callback=self._on_order_truth_check,
             monitor_config=config.get("oms", {}),
+            start_thread=bool(start_order_monitor_thread),
+            clock=self.clock,
         )
 
         self.journal = OMSJournal(config)
@@ -786,7 +810,9 @@ class OMSInitializer(OMSComponent):
         self._unknown_not_found_counts = {}
         self.trade_cursors = {}
         self.trade_scan_end_ms = {}
+        self.EXECUTION_ID_MAX = max(10_000, self.TOMBSTONE_MAX * 5)
         self.execution_ids = set()
+        self.execution_id_queue = deque()
         self.rest_confirmed_execution_ids = set()
         self.trade_tail_verification_inflight = set()
         self.trade_tail_expected_ids = {}

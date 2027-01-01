@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import time
-import uuid
-
 from event.type import (
     TIF_IOC,
     CommandOutcome,
@@ -40,6 +37,7 @@ class OMSOrderSubmission(OMSComponent):
             "_bind_submit_exchange_oid_locked",
             "_build_submit_prepared_records",
             "_cleanup_pre_dispatch_submit_exception",
+            "_client_oid_factory",
             "_close_gate_after_submit_settlement_failure",
             "_commit_gateway_submission",
             "_dispatch_gateway_order_with_final_fence",
@@ -67,6 +65,7 @@ class OMSOrderSubmission(OMSComponent):
             "_write_tombstone",
             "account",
             "adapt_intent_for_trading_mode",
+            "clock",
             "exchange_self_trade_prevention_mode",
             "expire_rpi_calibration_permit",
             "exposure",
@@ -280,7 +279,7 @@ class OMSOrderSubmission(OMSComponent):
             logger.warning(f"[OMS] Risk rejected: {risk_reason}")
             return
 
-        now = time.monotonic()
+        now = self.clock.monotonic()
         state = self._risk_rejection_log_state.get("concurrent_symbol_limit")
         if (
             state is not None
@@ -309,7 +308,7 @@ class OMSOrderSubmission(OMSComponent):
         reason: str,
         **extra,
     ):
-        order = Order(client_oid, intent)
+        order = Order(client_oid, intent, clock=self.clock)
         order.mark_rejected_locally(reason)
         with self.lock:
             self._record_order_snapshot(order, "intent_rejected", **extra)
@@ -393,7 +392,7 @@ class OMSOrderSubmission(OMSComponent):
         audit_kind: str,
         **audit_extra,
     ) -> bool:
-        order = Order(client_oid, intent)
+        order = Order(client_oid, intent, clock=self.clock)
         command_id = f"SUBMIT:{client_oid}"
         transaction = self._new_submission_transaction(
             client_oid=client_oid,
@@ -1128,7 +1127,7 @@ class OMSOrderSubmission(OMSComponent):
         return False
 
     def submit_order(self, intent: OrderIntent) -> OrderSubmitResult:
-        client_oid = str(uuid.uuid4())
+        client_oid = str(self._client_oid_factory())
         transaction = self._new_submission_transaction(
             client_oid=client_oid,
             admission_policy=SubmissionAdmissionPolicy.STRATEGY,
@@ -1232,7 +1231,7 @@ class OMSOrderSubmission(OMSComponent):
                     )
 
                 if not rejection_reason:
-                    order = Order(client_oid, intent)
+                    order = Order(client_oid, intent, clock=self.clock)
                     order.mark_submitting()
                     self.order_store.add(order)
                     self.exposure.update_open_orders(self.orders)

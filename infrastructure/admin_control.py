@@ -513,7 +513,7 @@ class AdminControlServer:
         self.started_at_wall = time.time()
         self.started_at_utc = _utc_now_iso()
         self.session_heartbeat_interval_sec = min(
-            0.5,
+            1.25,
             self.session_max_age_sec / 4.0,
         )
         (

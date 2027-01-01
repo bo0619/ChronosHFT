@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from governance.contracts import is_testnet_environment
+from infrastructure.interpreter_tuning import normalize_cpu_affinity
 from risk.limit_contract import (
     DEFAULT_MAX_ACCOUNT_GROSS_NOTIONAL,
     DEFAULT_MAX_DAILY_LOSS,
@@ -376,6 +377,9 @@ class SidecarSupervisorConfiguration:
             ),
             "seed_deployment_loss": float(
                 getattr(risk_manager, "deployment_loss", 0.0) or 0.0
+            ),
+            "cpu_affinity": list(
+                normalize_cpu_affinity(supervisor_config.get("cpu_affinity"))
             ),
         }
         api_key = str(child_settings.get("api_key", "") or "")

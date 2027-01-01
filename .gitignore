@@ -136,3 +136,9 @@ tests/*
 !tests/test_risk_controllers.py
 !tests/test_paper_trade_database.py
 !tests/test_paper_model_calibration.py
+!tests/test_production_replay_simulator.py
+!tests/test_desk_scorecard.py
+!tests/test_simulator_calibration.py
+!tests/test_alpha_maker.py
+!tests/test_cpu_isolation.py
+!tests/test_oms_memory_bounds.py

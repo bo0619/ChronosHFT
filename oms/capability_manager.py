@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import threading
-import time
 
 from event.type import LifecycleState, OMSCapabilityMode
 from infrastructure.logger import logger
@@ -36,6 +35,7 @@ class OMSCapabilityManager(OMSComponent):
             "cancel_all_account_orders_verified",
             "capability_mode",
             "capability_reason",
+            "clock",
             "event_log",
             "event_log_evictions",
             "event_log_max",
@@ -433,8 +433,8 @@ class OMSCapabilityManager(OMSComponent):
         with self.lock:
             previous_status = self.risk_control_heartbeat_status
             previous_reason = self.risk_control_heartbeat_reason
-            self.last_risk_control_heartbeat_monotonic = time.perf_counter()
-            self.last_risk_control_heartbeat_time = time.time()
+            self.last_risk_control_heartbeat_monotonic = self.clock.monotonic()
+            self.last_risk_control_heartbeat_time = self.clock.wall_time()
             self.risk_control_heartbeat_status = status
             self.risk_control_heartbeat_source = source
             self.risk_control_heartbeat_reason = reason
@@ -463,7 +463,7 @@ class OMSCapabilityManager(OMSComponent):
             reason = self.risk_control_heartbeat_reason
             wall_time = self.last_risk_control_heartbeat_time
         age_sec = (
-            max(0.0, time.perf_counter() - monotonic_timestamp)
+            max(0.0, self.clock.monotonic() - monotonic_timestamp)
             if monotonic_timestamp > 0.0
             else None
         )
@@ -500,7 +500,7 @@ class OMSCapabilityManager(OMSComponent):
         if self.venue_dead_man_last_error:
             return False, self.venue_dead_man_last_error
 
-        now = time.perf_counter() if now is None else float(now)
+        now = self.clock.monotonic() if now is None else float(now)
         age_sec = max(
             0.0,
             now - self.last_venue_dead_man_success_monotonic,
@@ -561,7 +561,7 @@ class OMSCapabilityManager(OMSComponent):
         healthy, reason = self._venue_dead_man_switch_health_locked(now)
         if healthy or not reason.startswith("renewal_stale:"):
             return False
-        now = time.perf_counter() if now is None else float(now)
+        now = self.clock.monotonic() if now is None else float(now)
         attempt = self.last_venue_dead_man_attempt_monotonic
         if attempt <= self.last_venue_dead_man_success_monotonic:
             return True
@@ -572,7 +572,7 @@ class OMSCapabilityManager(OMSComponent):
 
     def get_venue_dead_man_switch_snapshot(self) -> dict:
         with self.lock:
-            now = time.perf_counter()
+            now = self.clock.monotonic()
             healthy, reason = self._venue_dead_man_switch_health_locked(now)
             success_monotonic = self.last_venue_dead_man_success_monotonic
             return {
@@ -647,7 +647,7 @@ class OMSCapabilityManager(OMSComponent):
         return f"venue_dead_man_switch:{category or 'unhealthy'}"
 
     def _start_venue_dead_man_safety_cancel(self, reason: str) -> bool:
-        now = time.perf_counter()
+        now = self.clock.monotonic()
         with self.lock:
             thread = self._venue_dead_man_safety_cancel_thread
             if thread is not None and thread.is_alive():
@@ -731,7 +731,7 @@ class OMSCapabilityManager(OMSComponent):
         if not self.venue_dead_man_switch_enabled:
             return True
 
-        now = time.perf_counter()
+        now = self.clock.monotonic()
         with self.lock:
             allowed, authorization_reason = (
                 self._venue_dead_man_switch_renewal_allowed_locked()
@@ -795,7 +795,7 @@ class OMSCapabilityManager(OMSComponent):
         if not self.venue_dead_man_switch_enabled:
             return True
 
-        now = time.perf_counter()
+        now = self.clock.monotonic()
         with self.lock:
             allowed, authorization_reason = (
                 self._venue_dead_man_switch_renewal_allowed_locked(
@@ -883,7 +883,7 @@ class OMSCapabilityManager(OMSComponent):
             recovered_from_error = bool(self.venue_dead_man_last_error)
             self.venue_dead_man_armed_symbols = renewed_symbols
             self.last_venue_dead_man_success_monotonic = now
-            self.last_venue_dead_man_success_time = time.time()
+            self.last_venue_dead_man_success_time = self.clock.wall_time()
             self.venue_dead_man_failure_count = 0
             self.venue_dead_man_last_error = ""
             if had_constraint:
@@ -1060,9 +1060,9 @@ class OMSCapabilityManager(OMSComponent):
             )
             return False
 
-        snapshot_time = float(snapshot_time or time.time())
+        snapshot_time = float(snapshot_time or self.clock.wall_time())
         snapshot_monotonic = float(
-            snapshot_monotonic or time.perf_counter()
+            snapshot_monotonic or self.clock.monotonic()
         )
         with self.lock:
             synced = self.account.sync_margin_health(

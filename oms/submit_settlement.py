@@ -254,7 +254,10 @@ class OMSSubmitSettlement(OMSComponent):
             if outbound_reservation is not None:
                 return ""
             reservation, budget_rejection = (
-                self._outbound_budget.reserve_token(message_kind)
+                self._outbound_budget.reserve_token(
+                    message_kind,
+                    now=self.clock.monotonic(),
+                )
             )
             if not budget_rejection:
                 outbound_reservation = reservation

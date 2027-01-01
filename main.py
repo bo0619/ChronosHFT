@@ -1,3 +1,4 @@
+import infrastructure.blas_guard  # noqa: F401
 import argparse
 import multiprocessing
 import threading
@@ -25,10 +26,7 @@ from infrastructure.binance_rate_limit_budget import BinanceRateLimitBudget
 from infrastructure.commission_truth import parse_commission_rate_payload
 from infrastructure.config_scaling import load_root_config
 from infrastructure.external_alerts import ExternalAlertService
-from infrastructure.live_config_guard import (
-    validate_live_account_equity_truth,
-    validate_live_flat_start_truth,
-)
+from infrastructure.live_config_guard import (validate_live_account_equity_truth, validate_live_flat_start_truth)
 from infrastructure.logger import logger
 from infrastructure.paper_trade import apply_paper_trade_mode, is_paper_trade
 from infrastructure.process_resources import ProcessResourceMonitor
